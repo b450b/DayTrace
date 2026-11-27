@@ -1,4 +1,5 @@
-import { parsePopupReply, POPUP_CHANNEL, type PopupRequest, type PopupState } from "./popup-messages.js";
+import { isChromeId, unavailable, type ActiveTabResult } from "./context.js";
+import { parsePopupReply, POPUP_CHANNEL, type PopupReply, type PopupRequest, type PopupState } from "./popup-messages.js";
 import { activityView, connectionView } from "./popup-view.js";
 import { isTheme } from "./user-preferences.js";
 
@@ -14,7 +15,10 @@ const diagnostics = get<HTMLInputElement>("diagnostics-toggle");
 const themeInputs = [...document.querySelectorAll<HTMLInputElement>('input[name="theme"]')];
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const feedback = get("feedback");
+const popupWindowId = chrome.windows.getCurrent().then(window => window.id, () => undefined);
 let state: PopupState | undefined;
+let selectedTab: ActiveTabResult | undefined;
+let readingTab = false;
 let port: chrome.runtime.Port | undefined;
 let generation = 0;
 let pending = false;
@@ -42,7 +46,7 @@ function render(): void {
   const preferences = state?.preferences;
   const connection = state?.connection;
   const connectedView = connectionView(preferences ? connection : undefined);
-  const trackingView = activityView(preferences?.trackingEnabled, state?.activity);
+  const trackingView = activityView(preferences?.trackingEnabled, state?.activity, selectedTab);
   const connecting = connection?.state === "connecting" || connection?.state === "handshaking" ||
     connection?.state === "synchronizing";
   const version = state?.extensionVersion ? "v" + state.extensionVersion : "";
@@ -89,34 +93,79 @@ function render(): void {
 
 function accept(next: PopupState): void {
   if (state && next.revision < state.revision) return;
+  const tabChanged = !state || state.tabRevision !== next.tabRevision ||
+    state.preferences?.trackingEnabled !== next.preferences?.trackingEnabled;
   state = next;
   if (error === connectionError) error = "";
+  if (tabChanged) {
+    selectedTab = undefined;
+    void refreshSelectedTab();
+  }
   render();
 }
 
 const connectionError = "Нет ответа от расширения. Откройте панель заново.";
 
-async function request(command: PopupRequest, button?: HTMLElement): Promise<void> {
-  const issuedIn = generation;
-  const changesState = command.type !== "get-state";
-  if (changesState && pending) return;
+async function send(command: PopupRequest): Promise<PopupReply> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (changesState) pending = true;
-  error = "";
-  render();
   try {
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error("Popup response timeout")), 6_000);
     });
-    const response = parsePopupReply(await Promise.race([chrome.runtime.sendMessage(command), timeout]));
+    const reply = parsePopupReply(await Promise.race([chrome.runtime.sendMessage(command), timeout]));
+    if (!reply) throw new Error("Invalid popup response");
+    return reply;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshSelectedTab(): Promise<void> {
+  if (readingTab || !state?.preferences?.trackingEnabled || disposed) return;
+  const { tabRevision } = state;
+  const issuedIn = generation;
+  const stillCurrent = () => !disposed && generation === issuedIn &&
+    state?.tabRevision === tabRevision && state.preferences?.trackingEnabled === true;
+  readingTab = true;
+  try {
+    const windowId = await popupWindowId;
+    if (!stillCurrent()) return;
+    if (!isChromeId(windowId)) throw new Error("Popup window unavailable");
+    const reply = await send({ type: "get-tab", windowId });
+    if (!stillCurrent()) return;
+    if (reply.type !== "tab") throw new Error("Invalid tab response");
+    if (reply.tabRevision === tabRevision) {
+      if (reply.result?.status === "available" && reply.result.tab.windowId !== windowId) {
+        throw new Error("Unexpected tab window");
+      }
+      selectedTab = reply.result ?? unavailable("no-active-tab");
+    }
+  } catch {
+    if (stillCurrent()) selectedTab = unavailable("api-error");
+  } finally {
+    readingTab = false;
+    if (stillCurrent()) render();
+    else if (!disposed) void refreshSelectedTab();
+  }
+}
+
+async function request(command: PopupRequest, button?: HTMLElement): Promise<void> {
+  const issuedIn = generation;
+  const changesState = command.type !== "get-state";
+  if (changesState && pending) return;
+  if (changesState) pending = true;
+  error = "";
+  render();
+  try {
+    const response = await send(command);
     if (generation !== issuedIn || disposed) return;
-    if (!response) throw new Error("Invalid popup response");
     if (response.type === "state") accept(response.state);
-    else error = response.code === "save-failed" ? "Не удалось сохранить настройку." : "Не удалось выполнить действие.";
+    else if (response.type === "error") {
+      error = response.code === "save-failed" ? "Не удалось сохранить настройку." : "Не удалось выполнить действие.";
+    } else throw new Error("Unexpected popup response");
   } catch {
     if (generation === issuedIn && !disposed) error = connectionError;
   } finally {
-    clearTimeout(timer);
     if (generation === issuedIn && !disposed) {
       if (changesState) pending = false;
       render();
@@ -148,6 +197,7 @@ function subscribe(): void {
       generation++;
       pending = false;
       state = undefined;
+      selectedTab = undefined;
       if (receivedState) {
         subscribe();
         void request({ type: "get-state" });

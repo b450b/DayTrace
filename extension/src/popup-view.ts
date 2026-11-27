@@ -1,4 +1,5 @@
 import type { BrowserActivityState } from "./activity-tracker.js";
+import type { ActiveTabResult } from "./context.js";
 import type { ConnectionSnapshot } from "./native-messaging.js";
 
 type Tone = "neutral" | "success" | "warning" | "danger";
@@ -62,30 +63,35 @@ interface ActivityView {
   tone: Tone;
 }
 
-export function activityView(enabled: boolean | undefined, activity?: BrowserActivityState): ActivityView {
-  if (enabled === undefined || !activity) {
+export function activityView(enabled: boolean | undefined, activity?: BrowserActivityState, selected?: ActiveTabResult): ActivityView {
+  if (enabled === undefined) {
     return { title: "Получение информации…", detail: "Проверяем состояние Chrome", domain: false, tracking: "Проверяем…", tone: "neutral" };
   }
   if (!enabled) {
     return { title: "Отслеживание приостановлено", detail: "Вкладки не считываются", domain: false, tracking: "Пауза", tone: "warning" };
   }
-  if (activity.status === "active") {
+  if (!selected) {
+    return { title: "Получение информации…", detail: "Читаем выбранную вкладку", domain: false, tracking: "Ожидание", tone: "neutral" };
+  }
+  if (selected.status === "available") {
+    const tab = selected.tab;
+    const confirmed = activity?.status === "active" && activity.tab.tabId === tab.tabId &&
+      activity.tab.windowId === tab.windowId && activity.tab.domain === tab.domain;
     return {
-      title: activity.tab.title || "Страница без заголовка",
-      detail: activity.tab.domain || "Домен недоступен",
-      domain: Boolean(activity.tab.domain), tracking: "Активно", tone: "success",
+      title: tab.title || (selected.titlePending ? "Загрузка страницы…" : "Страница без заголовка"),
+      detail: tab.domain || "Домен недоступен",
+      domain: Boolean(tab.domain), tracking: confirmed ? "Активно" : "Ожидание",
+      tone: confirmed ? "success" : "neutral",
     };
   }
-  if (activity.status === "inactive") {
+  if (selected.reason === "api-error") {
+    return { title: "Не удалось получить данные вкладки", detail: "Ожидаем обновление Chrome", domain: false, tracking: "Недоступно", tone: "danger" };
+  }
+  if (selected.reason === "no-focused-window") {
     return { title: "Chrome не в фокусе", detail: "Нет подтверждённой активности", domain: false, tracking: "Ожидание", tone: "neutral" };
   }
-  if (activity.status === "unknown") {
-    return activity.reason === "initializing"
-      ? { title: "Получение информации…", detail: "Читаем текущую вкладку", domain: false, tracking: "Ожидание", tone: "neutral" }
-      : { title: "Не удалось прочитать вкладку", detail: "Ожидаем обновление Chrome", domain: false, tracking: "Недоступно", tone: "danger" };
-  }
   return {
-    title: activity.reason === "unsupported-url" ? "Служебная или локальная страница" : "Информация о вкладке недоступна",
+    title: selected.reason === "unsupported-url" ? "Служебная или локальная страница" : "Активная вкладка недоступна",
     detail: "Отслеживание сайта недоступно", domain: false, tracking: "Недоступно", tone: "neutral",
   };
 }

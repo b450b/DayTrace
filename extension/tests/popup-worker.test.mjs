@@ -17,18 +17,21 @@ async function worker(t, initial = {}, options = {}) {
   const ports = [];
   const windows = { id: 2, type: "normal", state: "normal", focused: true };
   const tab = { id: 7, windowId: 2, active: true, incognito: false, title: "Initial tab", url: "https://example.com/synthetic" };
+  const windowById = new Map([[windows.id, windows]]);
+  const tabByWindow = new Map([[tab.windowId, tab]]);
   let reads = 0;
   let writeFailure = false;
   let lastError;
   const chrome = {
     tabs: {
-      async query() { reads++; return [tab]; },
-      async get() { reads++; return tab; },
+      async query({ windowId }) { reads++; return [tabByWindow.get(windowId)].filter(Boolean); },
+      async get(id) { reads++; return [...tabByWindow.values()].find(tab => tab.id === id); },
       ...Object.fromEntries(["onActivated", "onUpdated", "onCreated", "onRemoved", "onAttached", "onDetached", "onReplaced"]
         .map(name => [name, listeners("tabs." + name)])),
     },
     windows: {
-      getLastFocused: async () => windows, get: async () => windows, WINDOW_ID_NONE: -1,
+      getLastFocused: async () => [...windowById.values()].find(window => window.focused) ?? windows,
+      get: id => options.getWindow?.(id) ?? Promise.resolve(windowById.get(id)), WINDOW_ID_NONE: -1,
       onFocusChanged: listeners("focus"), onCreated: listeners("window-created"), onRemoved: listeners("window-removed"),
     },
     runtime: {
@@ -99,7 +102,7 @@ async function worker(t, initial = {}, options = {}) {
     return port;
   }
   return {
-    handlers, tab, windows, request, subscribe, connected, stored, ports, log,
+    handlers, tab, windows, windowById, tabByWindow, request, subscribe, connected, stored, ports, log,
     get reads() { return reads; },
     failWrites(value) { writeFailure = value; },
   };
@@ -241,4 +244,93 @@ test("incompatible Host is reported and retried only on request; local tracking 
   assert.equal(state.preferences.trackingEnabled, true);
   assert.equal(state.activity.reason, "unsupported-url");
   assert.equal(state.connection.error, "host-not-found");
+});
+
+test("selected-tab requests wait for startup preferences and never read while initially paused", async t => {
+  let loaded;
+  const w = await worker(t, {}, { read: () => new Promise(resolve => { loaded = resolve; }) });
+  const waiting = w.request({ type: "get-tab", windowId: 2 });
+  let resolved = false;
+  void waiting.then(() => { resolved = true; });
+  await flush();
+  assert.equal(resolved, false);
+  assert.equal(w.reads, 0);
+
+  loaded({ [PREFERENCES_KEY]: { theme: "dark", trackingEnabled: false } });
+  const reply = await waiting;
+  assert.equal(reply.type, "tab");
+  assert.equal(reply.result, null);
+  await w.connected();
+  assert.equal(w.reads, 0);
+});
+
+test("popup reads both windows without producing activity; real focus loss and return still reach the Host", async t => {
+  const w = await worker(t);
+  const port = await w.connected();
+  w.tab.title = "YouTube";
+  w.tab.url = "https://www.youtube.com/synthetic";
+  w.windowById.set(3, { ...w.windows, id: 3, focused: false });
+  w.tabByWindow.set(3, { ...w.tab, id: 8, windowId: 3, title: "GitHub", url: "https://github.com/synthetic" });
+  w.handlers["tabs.onUpdated"](7, { title: w.tab.title }, w.tab);
+  await flush();
+  port.ack();
+
+  w.windows.focused = false;
+  w.handlers.focus(-1);
+  assert.equal(port.messages.at(-1).eventType, "activity_stopped");
+  port.ack();
+  const messageCount = port.messages.length;
+
+  for (const [windowId, title, domain] of [[2, "YouTube", "www.youtube.com"], [2, "YouTube", "www.youtube.com"], [3, "GitHub", "github.com"]]) {
+    const reply = await w.request({ type: "get-tab", windowId });
+    assert.ok(parsePopupReply(reply));
+    assert.equal(reply.result.tab.title, title);
+    assert.equal(reply.result.tab.domain, domain);
+    assert.equal(reply.result.tab.windowId, windowId);
+  }
+  assert.equal(port.messages.length, messageCount);
+  assert.equal((await w.request({ type: "get-state" })).state.activity.reason, "browser-unfocused");
+
+  w.windowById.get(3).focused = true;
+  w.handlers.focus(3);
+  await flush();
+  assert.equal(port.messages.at(-1).eventType, "activity_started");
+  assert.equal(port.messages.at(-1).domain, "github.com");
+  port.ack();
+
+  port.fail("Specified native messaging host not found.");
+  assert.equal((await w.request({ type: "get-tab", windowId: 2 })).result.tab.title, "YouTube");
+});
+
+test("a pending popup read is invalidated before it can query tabs on pause", async t => {
+  let pendingWindow;
+  const w = await worker(t, {}, { getWindow: () => pendingWindow });
+  const port = await w.connected();
+  const reads = w.reads;
+  let resolveWindow;
+  pendingWindow = new Promise(resolve => { resolveWindow = resolve; });
+  const obsolete = w.request({ type: "get-tab", windowId: 2 });
+  await flush();
+  const paused = (await w.request({ type: "set-tracking", enabled: false })).state;
+  assert.equal(port.messages.at(-1).eventType, "activity_stopped");
+  port.ack();
+  resolveWindow(w.windows);
+  const reply = await obsolete;
+  assert.equal(reply.result, null);
+  assert.ok(reply.tabRevision < paused.tabRevision);
+  assert.equal(w.reads, reads);
+  assert.equal((await w.request({ type: "get-tab", windowId: 2 })).result, null);
+});
+
+test("an early popup opening after worker startup reads the current selection once preferences are available", async t => {
+  let loaded;
+  const w = await worker(t, {}, { read: () => new Promise(resolve => { loaded = resolve; }) });
+  const reply = w.request({ type: "get-tab", windowId: 2 });
+  await flush();
+  assert.equal(w.reads, 0);
+  w.tab.title = "Current GitHub tab";
+  w.tab.url = "https://github.com/synthetic";
+  loaded({});
+  assert.equal((await reply).result.tab.title, "Current GitHub tab");
+  await w.connected();
 });

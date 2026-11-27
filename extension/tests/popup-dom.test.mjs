@@ -8,12 +8,16 @@ let instance = 0;
 const state = (revision, title) => ({
   type: "state",
   state: {
-    revision, preferences: { trackingEnabled: true, theme: "system" }, preferencesError: null,
+    revision, tabRevision: revision, preferences: { trackingEnabled: true, theme: "system" }, preferencesError: null,
     activity: { status: "active", tab: { tabId: 1, windowId: 2, title, domain: "example.com", occurredAtUtc: "2026-11-27T00:00:00.000Z" } },
     connection: { state: "connected", error: null, hostMode: "development" },
     buildMode: "development", extensionVersion: "0.1.0", diagnosticsEnabled: false,
   },
 });
+
+function tabReply(revision, title) {
+  return { type: "tab", tabRevision: revision, result: { status: "available", tab: state(revision, title).state.activity.tab } };
+}
 
 async function open(t, sendMessage) {
   const elements = new Map();
@@ -29,11 +33,13 @@ async function open(t, sendMessage) {
     return elements.get(id);
   };
   const chrome = {
+    windows: { getCurrent: async () => ({ id: 2, focused: false }) },
     runtime: {
       connect() {
         return {
           onMessage: { addListener(callback) { messages.receive = callback; } },
           onDisconnect: { addListener() {} },
+          disconnect() {},
         };
       },
       sendMessage,
@@ -41,8 +47,8 @@ async function open(t, sendMessage) {
   };
   for (const [key, value] of Object.entries({
     document: { getElementById: find, documentElement: find("html"), querySelectorAll: () => [] },
-    window: { addEventListener() {} },
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    window: { addEventListener(type, callback) { messages[type] = callback; } },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     chrome,
   })) {
     original.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -55,13 +61,34 @@ async function open(t, sendMessage) {
     }
   });
   await import(`../dist/popup.js?popup=${++instance}`);
-  return { find, receive: messages.receive };
+  return { find, receive: messages.receive, close: messages.pagehide };
 }
+
+test("opening the popup shows the selected YouTube tab when Chrome focus is unconfirmed", async t => {
+  const unfocused = state(4, "Unused");
+  unfocused.state.activity = { status: "inactive", reason: "browser-unfocused" };
+  const popup = await open(t, async request => {
+    if (request.type === "get-state") return unfocused;
+    assert.equal(request.windowId, 2);
+    return {
+      type: "tab", tabRevision: 4,
+      result: {
+        status: "available",
+        tab: { ...state(4, "YouTube").state.activity.tab, domain: "www.youtube.com" },
+      },
+    };
+  });
+  await flush();
+  assert.equal(popup.find("tab-title").textContent, "YouTube");
+  assert.equal(popup.find("tab-detail").textContent, "www.youtube.com");
+  assert.equal(popup.find("tracking").textContent, "Ожидание");
+});
 
 test("popup preserves the newer pushed snapshot when its earlier GET arrives late", async t => {
   let respond;
-  const popup = await open(t, () => new Promise(resolve => { respond = resolve; }));
   const title = "<script>alert(1)</script> Кириллица 😀 漢字 " + "X".repeat(600);
+  const popup = await open(t, command => command.type === "get-tab"
+    ? Promise.resolve(tabReply(3, title)) : new Promise(resolve => { respond = resolve; }));
   popup.receive(state(3, title));
   respond(state(2, "Earlier tab"));
   await flush();
@@ -71,16 +98,63 @@ test("popup preserves the newer pushed snapshot when its earlier GET arrives lat
 });
 
 test("popup reports inaccessible or malformed replies and keeps controls disabled without a snapshot", async t => {
-  const popup = await open(t, async () => { throw new Error("No receiving end"); });
+  const popup = await open(t, async command => {
+    if (command.type === "get-tab") return tabReply(8, "Recovery");
+    throw new Error("No receiving end");
+  });
   await flush();
   assert.match(popup.find("feedback").textContent, /Нет ответа/);
   assert.equal(popup.find("toggle-tracking").disabled, true);
   popup.receive({ unexpected: true });
   assert.equal(popup.find("reconnect").disabled, true);
   popup.receive(state(8, "Recovery"));
+  await flush();
   assert.equal(popup.find("tab-title").textContent, "Recovery");
   assert.equal(popup.find("toggle-tracking").disabled, false);
   assert.equal(popup.find("feedback").hidden, true);
+});
+
+test("short tab switching bursts coalesce and late selected responses cannot replace the latest tab", async t => {
+  const pending = [];
+  const popup = await open(t, async command => command.type === "get-state" ? state(1, "First") :
+    new Promise(resolve => pending.push(resolve)));
+  await flush();
+  assert.equal(pending.length, 1);
+  popup.receive(state(2, "Second"));
+  popup.receive(state(3, "Third"));
+  assert.match(popup.find("tab-title").textContent, /Получение/);
+  assert.equal(pending.length, 1);
+  pending[0](tabReply(1, "First"));
+  await flush();
+  assert.equal(pending.length, 2);
+  pending[1](tabReply(3, "Third"));
+  await flush();
+  assert.equal(popup.find("tab-title").textContent, "Third");
+});
+
+test("pausing while the popup awaits selected metadata discards the answer", async t => {
+  let answer;
+  const popup = await open(t, async command => command.type === "get-state" ? state(1, "Old") :
+    new Promise(resolve => { answer = resolve; }));
+  await flush();
+  const paused = state(2, "Unused");
+  paused.state.preferences.trackingEnabled = false;
+  popup.receive(paused);
+  answer(tabReply(1, "Old"));
+  await flush();
+  assert.match(popup.find("tab-title").textContent, /приостановлено/);
+  assert.equal(popup.find("tab-detail").textContent, "Вкладки не считываются");
+});
+
+test("closing a popup does not render a selected-tab reply arriving after pagehide", async t => {
+  let answer;
+  const popup = await open(t, async command => command.type === "get-state" ? state(1, "Old") :
+    new Promise(resolve => { answer = resolve; }));
+  await flush();
+  popup.close();
+  answer(tabReply(1, "Late tab"));
+  await flush();
+  assert.match(popup.find("tab-title").textContent, /Получение/);
 });
 
 test("popup times out an unanswered request without leaving an empty panel", async t => {

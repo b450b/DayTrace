@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getActiveTabInfo } from "../dist/active-tab.js";
+import { getActiveTabInfo, getSelectedTabInfo } from "../dist/active-tab.js";
 
 const window = { id: 3, type: "normal", state: "normal", focused: true, incognito: false };
 const tab = {
@@ -120,3 +120,35 @@ test("distinguishes no remaining windows from a rejected query with windows pres
   assert.deepEqual(await getActiveTabInfo(mockApi({ getLastFocused })),
     { status: "unavailable", reason: "api-error" });
 });
+
+test("display reads the requested unfocused window while activity still requires confirmed focus", async () => {
+  const otherWindow = { ...window, id: 6, focused: false };
+  const otherTab = { ...tab, id: 24, windowId: 6, title: "GitHub", url: "https://github.com/example" };
+  const api = mockApi({
+    getLastFocused: async () => otherWindow,
+    getWindow: async id => { assert.equal(id, 6); return otherWindow; },
+    query: async query => { assert.deepEqual(query, { active: true, windowId: 6 }); return [otherTab]; },
+    getTab: async id => { assert.equal(id, 24); return otherTab; },
+  });
+  assert.deepEqual(await getActiveTabInfo(api), { status: "unavailable", reason: "no-focused-window" });
+  const displayed = await getSelectedTabInfo(6, api);
+  assert.equal(displayed.status, "available");
+  assert.equal(displayed.tab.title, "GitHub");
+  assert.equal(displayed.tab.domain, "github.com");
+  assert.equal(displayed.tab.windowId, 6);
+});
+
+for (const [label, overrides, reason] of [
+  ["wrong window", { getWindow: async () => ({ ...window, id: 4 }) }, "no-browser-window"],
+  ["private window", { getWindow: async () => ({ ...window, incognito: true }) }, "incognito"],
+  ["last selected tab changed", { getTab: async () => ({ ...tab, active: false }) }, "tab-changed"],
+  ["private tab", { query: async () => [{ ...tab, incognito: true }] }, "incognito"],
+  ["no selected tab", { query: async () => [] }, "no-active-tab"],
+  ["ambiguous selection", { query: async () => [tab, { ...tab, id: 25 }] }, "no-active-tab"],
+  ["internal page", { getTab: async () => ({ ...tab, url: "chrome://settings/" }) }, "unsupported-url"],
+  ["API rejection", { getWindow: async () => { throw new Error("Window query failed"); } }, "api-error"],
+]) {
+  test(`display excludes ${label}`, async () => {
+    assert.deepEqual(await getSelectedTabInfo(3, mockApi(overrides)), { status: "unavailable", reason });
+  });
+}

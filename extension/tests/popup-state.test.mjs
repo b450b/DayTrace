@@ -15,7 +15,7 @@ const active = { status: "active", tab };
 const reply = {
   type: "state",
   state: {
-    revision: 4, preferences: { trackingEnabled: true, theme: "system" }, preferencesError: null,
+    revision: 4, tabRevision: 4, preferences: { trackingEnabled: true, theme: "system" }, preferencesError: null,
     activity: active, connection: { state: "connected", hostMode: "development", error: null },
     buildMode: "development", extensionVersion: "0.1.0", diagnosticsEnabled: false,
   },
@@ -36,7 +36,7 @@ test("preferences normalize missing or corrupted values and preserve all three t
 
 test("popup accepts exact internal requests and rejects unrecognized keys, modes and argument types", () => {
   for (const request of [
-    { type: "get-state" }, { type: "reconnect" }, { type: "set-theme", theme: "dark" },
+    { type: "get-state" }, { type: "get-tab", windowId: 2 }, { type: "reconnect" }, { type: "set-theme", theme: "dark" },
     { type: "set-tracking", enabled: false }, { type: "set-diagnostics", enabled: true },
   ]) assert.deepEqual(parsePopupRequest(request), request);
 
@@ -44,6 +44,7 @@ test("popup accepts exact internal requests and rejects unrecognized keys, modes
     undefined, [], "get-state", { type: "unknown" }, { type: "get-state", extra: true },
     { type: "set-tracking", enabled: "false" }, { type: "set-theme", theme: "sepia" },
     { type: "set-theme", theme: "light", extra: true }, { type: "set-diagnostics" },
+    { type: "get-tab", windowId: -1 }, { type: "get-tab", windowId: 1.5 }, { type: "get-tab" },
   ]) assert.equal(parsePopupRequest(request), undefined);
 });
 
@@ -51,7 +52,7 @@ test("popup validates snapshots and safe errors before rendering", () => {
   assert.deepEqual(parsePopupReply(reply), reply);
   assert.deepEqual(parsePopupReply({ type: "error", code: "save-failed" }), { type: "error", code: "save-failed" });
   for (const patch of [
-    { revision: -1 }, { revision: "4" }, { buildMode: "unexpected" },
+    { revision: -1 }, { revision: "4" }, { tabRevision: -1 }, { buildMode: "unexpected" },
     { activity: { status: "active", tab: { title: 1 } } },
     { connection: { state: "connected", hostMode: "desktop", error: null } },
     { preferencesError: "raw error" }, { preferences: { theme: "dark", trackingEnabled: "true" } },
@@ -72,22 +73,35 @@ test("popup describes development and production Host without claiming Desktop i
 });
 
 test("popup maps paused, unfocused, unavailable, initializing and API error states without reusing old metadata", () => {
+  const inactive = { status: "inactive", reason: "browser-unfocused" };
+  const missing = reason => ({ status: "unavailable", reason });
   assert.match(activityView(false, active).title, /приостановлено/);
-  assert.match(activityView(true, { status: "inactive", reason: "browser-unfocused" }).title, /фокусе/);
-  assert.match(activityView(true, { status: "unavailable", reason: "unsupported-url" }).title, /Служебная/);
-  assert.match(activityView(true, { status: "unavailable", reason: "no-active-tab" }).title, /недоступна/);
-  assert.match(activityView(true, { status: "unavailable", reason: "incognito" }).title, /недоступна/);
+  assert.match(activityView(true, inactive, missing("no-focused-window")).title, /фокусе/);
+  assert.match(activityView(true, active, missing("unsupported-url")).title, /Служебная/);
+  assert.match(activityView(true, active, missing("no-active-tab")).title, /недоступна/);
+  assert.match(activityView(true, active, missing("incognito")).title, /недоступна/);
   assert.match(activityView(undefined).title, /Получение/);
-  assert.match(activityView(true, { status: "unknown", reason: "api-error" }).title, /Не удалось/);
+  assert.match(activityView(true, inactive).title, /Получение/);
+  assert.match(activityView(true, inactive, missing("api-error")).title, /Не удалось/);
   assert.equal(activityView(false, active).domain, false);
   assert.equal(activityView(false, active).detail.includes(tab.domain), false);
 });
 
 test("popup keeps long Unicode and HTML-like titles as literal values and handles missing text", () => {
-  assert.equal(activityView(true, active).title, tab.title);
-  assert.equal(activityView(true, active).detail, tab.domain);
-  assert.equal(activityView(true, { status: "active", tab: { ...tab, title: null, domain: "" } }).title, "Страница без заголовка");
-  assert.equal(activityView(true, { status: "active", tab: { ...tab, title: null, domain: "" } }).domain, false);
+  const selected = { status: "available", tab };
+  assert.equal(activityView(true, active, selected).title, tab.title);
+  assert.equal(activityView(true, active, selected).detail, tab.domain);
+  const noTitle = { status: "available", tab: { ...tab, title: null, domain: "" } };
+  assert.equal(activityView(true, active, noTitle).title, "Страница без заголовка");
+  assert.equal(activityView(true, active, noTitle).domain, false);
+});
+
+test("only a matching tracked window, tab and domain are shown as active", () => {
+  const view = patch => activityView(true, active, { status: "available", tab: { ...tab, ...patch } });
+  assert.equal(view({}).tracking, "Активно");
+  for (const patch of [{ windowId: 99 }, { tabId: 99 }, { domain: "other.example" }]) {
+    assert.equal(view(patch).tracking, "Ожидание");
+  }
 });
 
 test("disabling tracking cancels stale reads, publishes a stop and sends a metadata-free sync", async () => {

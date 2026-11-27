@@ -1,4 +1,4 @@
-import { getActiveTabInfo } from "./active-tab.js";
+import { getActiveTabInfo, getSelectedTabInfo } from "./active-tab.js";
 import { createActivityTracker, type ActivityEvent } from "./activity-tracker.js";
 import { registerBrowserEvents } from "./browser-events.js";
 import { nativeHostMode, nativeHostName } from "./native-host-config.js";
@@ -10,13 +10,15 @@ let preferences: UserPreferences | null = null;
 let preferencesError: PopupState["preferencesError"] = null;
 let verbose = false;
 let revision = 0;
+let tabRevision = 0;
+let selectedTabReads = new AbortController();
 let operations = Promise.resolve();
 const subscribers = new Set<chrome.runtime.Port>();
 const extensionVersion = chrome.runtime.getManifest().version;
 
 function snapshot(): PopupState {
   return {
-    revision, preferences, preferencesError, extensionVersion,
+    revision, tabRevision, preferences, preferencesError, extensionVersion,
     activity: tracker.getState(),
     connection: transport?.getSnapshot() ?? { state: "disabled", error: null, hostMode: null },
     buildMode: nativeHostMode, diagnosticsEnabled: verbose,
@@ -36,6 +38,12 @@ function notify(): void {
   for (const port of subscribers) sendState(port);
 }
 
+function invalidateSelectedTab(): void {
+  tabRevision++;
+  selectedTabReads.abort();
+  selectedTabReads = new AbortController();
+}
+
 function publishActivityEvent(event: ActivityEvent): void {
   transport?.publish(event);
   const { type, state } = event;
@@ -51,7 +59,15 @@ const transport = nativeHostName === null ? undefined : createNativeTransport({
   hostName: nativeHostName, hostMode: nativeHostMode, requestSync: tracker.sync,
   runtime: chrome.runtime, alarms: chrome.alarms, storage: chrome.storage.session, onChange: notify,
 });
-registerBrowserEvents(tracker);
+registerBrowserEvents({
+  ...tracker,
+  refresh() {
+    if (!tracker.isEnabled()) return;
+    invalidateSelectedTab();
+    tracker.refresh();
+    notify();
+  },
+});
 chrome.alarms.onAlarm.addListener(({ name }) => transport?.onRetryAlarm(name));
 
 function fromPopup(sender?: chrome.runtime.MessageSender): boolean {
@@ -72,6 +88,12 @@ chrome.runtime.onConnect.addListener(port => {
 async function execute(request: PopupRequest): Promise<PopupReply> {
   const current = preferences;
   if (!current) return { type: "error", code: "command-failed" };
+  if (request.type === "get-tab") {
+    const requestedAt = tabRevision;
+    const signal = selectedTabReads.signal;
+    const result = current.trackingEnabled ? await getSelectedTabInfo(request.windowId, chrome, signal) : null;
+    return { type: "tab", tabRevision: requestedAt, result: signal.aborted ? null : result };
+  }
   if (request.type === "reconnect") {
     if (!transport) return { type: "error", code: "command-failed" };
     await transport.reconnect();
@@ -86,6 +108,7 @@ async function execute(request: PopupRequest): Promise<PopupReply> {
       ? { ...current, trackingEnabled: request.enabled } : { ...current, theme: request.theme };
     if (!next.trackingEnabled && current.trackingEnabled) {
       preferences = next;
+      invalidateSelectedTab();
       tracker.setEnabled(false);
     }
     try {
@@ -97,6 +120,7 @@ async function execute(request: PopupRequest): Promise<PopupReply> {
     }
     preferences = next;
     preferencesError = null;
+    if (tracker.isEnabled() !== next.trackingEnabled) invalidateSelectedTab();
     tracker.setEnabled(next.trackingEnabled);
     notify();
   }
@@ -110,10 +134,11 @@ chrome.runtime.onMessage.addListener((value: unknown, sender, respond) => {
     respond({ type: "error", code: "invalid-command" } satisfies PopupReply);
     return false;
   }
-  const result = request.type === "get-state"
+  const readOnly = request.type === "get-state" || request.type === "get-tab";
+  const result = readOnly
     ? ready.then(() => execute(request))
     : operations.then(async () => { await ready; return execute(request); });
-  if (request.type !== "get-state") operations = result.then(() => {}, () => {});
+  if (!readOnly) operations = result.then(() => {}, () => {});
   void result.then(respond, () => respond({ type: "error", code: "command-failed" } satisfies PopupReply));
   return true;
 });
