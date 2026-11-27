@@ -59,6 +59,19 @@ test("activation follows the focused snapshot for A → B → C → A", async ()
   ]);
 });
 
+test("100 selected tab changes and 1000 identical updates keep the latest context without duplicate events", async () => {
+  const { tabs, events, send } = await setup();
+  for (let i = 0; i < 100; i++) {
+    const id = 2 - i % 2;
+    await send(tabs.onActivated, active(id), { tabId: id, windowId: 4 });
+  }
+  for (let i = 0; i < 1_000; i++) tabs.onUpdated.emit(1, { title: "Example" }, liveTab);
+  await setImmediate();
+  assert.equal(events.length, 101);
+  assert.ok(events.slice(1).every(event => event.type === "activity_changed"));
+  assert.equal(events.at(-1).state.tab.tabId, 1);
+});
+
 test("active creation and an activation without URL wait for usable metadata", async () => {
   const { tabs, events, send } = await setup();
   await send(tabs.onCreated, unavailable("missing-url"), { ...liveTab, id: 2 });

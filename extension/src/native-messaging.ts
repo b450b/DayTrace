@@ -220,7 +220,6 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     clearTimer(current);
     if (response.type === "hello_ack") {
       current.mode = response.mode;
-      delay = FIRST_DELAY_MS;
       console.info("[DayTrace] Handshake completed");
       sync(current);
       return;
@@ -233,6 +232,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
       update("connected");
       if (attempts > 0) void save(null);
       attempts = 0;
+      delay = FIRST_DELAY_MS;
       if (wasReady) console.info("[DayTrace] Connection restored");
       wasReady = true;
     }
@@ -338,10 +338,14 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   function publish(event: ActivityEvent): void {
     const current = connection;
     if (!current || state === "handshaking") return;
-    if (event.state.status === "inactive" && event.state.reason === "tracking-paused") {
+    const paused = event.state.status === "inactive" && event.state.reason === "tracking-paused";
+    const replacesBacklog = event.state.status !== "active" && (queue.length > 0 || needsResync);
+    if (paused || replacesBacklog) {
       queue.length = 0;
       needsResync = false;
-      if (state === "synchronizing" && !current.pending) event = { ...event, type: "state_sync" };
+      if ((!paused && replacesBacklog) || (state === "synchronizing" && !current.pending)) {
+        event = { ...event, type: "state_sync" };
+      }
     }
     if (state === "synchronizing" && !current.pending && event.type !== "state_sync") return;
     if (!current.pending) {

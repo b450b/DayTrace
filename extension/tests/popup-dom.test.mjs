@@ -26,7 +26,9 @@ async function open(t, sendMessage) {
   const find = id => {
     if (!elements.has(id)) {
       elements.set(id, {
-        dataset: {}, classList: { toggle() {} }, setAttribute() {}, addEventListener() {},
+        dataset: {}, classList: { toggle() {} }, setAttribute() {},
+        addEventListener(type, callback) { this[type] = callback; },
+        focus() { document.activeElement = this; },
         set innerHTML(_) { throw new Error("Popup must render text without HTML"); },
       });
     }
@@ -46,7 +48,8 @@ async function open(t, sendMessage) {
     },
   };
   for (const [key, value] of Object.entries({
-    document: { getElementById: find, documentElement: find("html"), querySelectorAll: () => [] },
+    document: { getElementById: find, documentElement: find("html"), body: find("body"),
+      activeElement: find("body"), querySelectorAll: () => [] },
     window: { addEventListener(type, callback) { messages[type] = callback; } },
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     chrome,
@@ -130,6 +133,63 @@ test("short tab switching bursts coalesce and late selected responses cannot rep
   pending[1](tabReply(3, "Third"));
   await flush();
   assert.equal(popup.find("tab-title").textContent, "Third");
+});
+
+test("popup recovers when the selected-tab response is newer than its last state snapshot", async t => {
+  let snapshots = 0;
+  const popup = await open(t, async command => {
+    if (command.type === "get-state") {
+      snapshots++;
+      return snapshots === 1 ? state(1, "Old") : state(2, "Current");
+    }
+    return tabReply(2, "Current");
+  });
+  await flush();
+  assert.equal(popup.find("tab-title").textContent, "Current");
+  assert.equal(popup.find("tracking").textContent, "Активно");
+  assert.equal(snapshots, 2);
+});
+
+test("popup does not loop when state is still stale after a newer selected-tab response", async t => {
+  const requests = [];
+  const popup = await open(t, async command => {
+    requests.push(command.type);
+    return command.type === "get-state" ? state(1, "Old") : tabReply(2, "Current");
+  });
+  await flush();
+  assert.equal(popup.find("tab-title").textContent, "Активная вкладка недоступна");
+  assert.deepEqual(requests, ["get-state", "get-tab", "get-state"]);
+});
+
+test("the pause button reports a failed save and a live pause can be saved again", async t => {
+  const changes = [];
+  const popup = await open(t, async command => {
+    if (command.type === "get-state") return state(1, "Active");
+    if (command.type === "get-tab") return tabReply(1, "Active");
+    changes.push(command);
+    const paused = state(changes.length + 1, "Unused");
+    paused.state.preferences.trackingEnabled = false;
+    paused.state.activity = { status: "inactive", reason: "tracking-paused" };
+    if (changes.length === 1) {
+      paused.state.preferencesError = "pause-not-saved";
+      popup.receive(paused);
+      return { type: "error", code: "save-failed" };
+    }
+    return paused;
+  });
+  await flush();
+  popup.find("toggle-tracking").click();
+  assert.equal(popup.find("toggle-tracking").disabled, true);
+  await flush();
+  assert.match(popup.find("feedback").textContent, /Не удалось сохранить/);
+  assert.equal(popup.find("tracking").textContent, "Пауза");
+  assert.equal(popup.find("tracking-action").textContent, "Сохранить паузу");
+  assert.equal(document.activeElement, popup.find("toggle-tracking"));
+  popup.find("toggle-tracking").click();
+  await flush();
+  assert.equal(popup.find("tracking-action").textContent, "Возобновить отслеживание");
+  assert.equal(popup.find("feedback").hidden, true);
+  assert.deepEqual(changes, Array(2).fill({ type: "set-tracking", enabled: false }));
 });
 
 test("pausing while the popup awaits selected metadata discards the answer", async t => {

@@ -134,12 +134,19 @@ async function refreshSelectedTab(): Promise<void> {
     const reply = await send({ type: "get-tab", windowId });
     if (!stillCurrent()) return;
     if (reply.type !== "tab") throw new Error("Invalid tab response");
-    if (reply.tabRevision === tabRevision) {
-      if (reply.result?.status === "available" && reply.result.tab.windowId !== windowId) {
-        throw new Error("Unexpected tab window");
+    if (reply.tabRevision !== tabRevision) {
+      selectedTab = unavailable("tab-changed");
+      // The command reply can overtake the snapshot sent on the subscription Port.
+      if (reply.tabRevision > tabRevision) {
+        const latest = await send({ type: "get-state" });
+        if (stillCurrent() && latest.type === "state") accept(latest.state);
       }
-      selectedTab = reply.result ?? unavailable("no-active-tab");
+      return;
     }
+    if (reply.result?.status === "available" && reply.result.tab.windowId !== windowId) {
+      throw new Error("Unexpected tab window");
+    }
+    selectedTab = reply.result ?? unavailable("no-active-tab");
   } catch {
     if (stillCurrent()) selectedTab = unavailable("api-error");
   } finally {

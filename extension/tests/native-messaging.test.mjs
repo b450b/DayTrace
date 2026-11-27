@@ -256,7 +256,7 @@ test("ACK: a full queue discards intermediates and requests a fresh resync after
   const h = setup(t, () => h.transport.publish(snapshot));
   const port = await h.ready();
   h.transport.publish(event("activity_started"));
-  for (let i = 0; i < 16; i++) h.transport.publish(event("metadata_updated"));
+  for (let i = 0; i < 1_000; i++) h.transport.publish(event("metadata_updated"));
   assert.equal(port.messages.length, 3);
   snapshot = event("state_sync", active("latest.example"));
   h.transport.publish(event("activity_changed", snapshot.state));
@@ -267,6 +267,27 @@ test("ACK: a full queue discards intermediates and requests a fresh resync after
   port.reply("ack");
   assert.equal(port.messages.length, 4);
 });
+
+for (const count of [2, 18]) {
+  test(`focus loss replaces ${count} obsolete tab changes with a metadata-free sync`, async t => {
+    const h = setup(t);
+    const port = await h.ready();
+    h.transport.publish(event("activity_started"));
+    for (let i = 0; i < count; i++) h.transport.publish(event("activity_changed", active("previous.example")));
+    h.transport.publish(event("activity_stopped", inactive));
+    h.transport.publish(event("activity_started", active("returned.example")));
+    assert.equal(port.messages.length, 3);
+
+    port.reply("ack");
+    assert.deepEqual([port.last.eventType, port.last.browserState, port.last.title, port.last.domain],
+      ["state_sync", "unfocused", null, null]);
+    port.reply("ack");
+    assert.equal(port.last.eventType, "activity_started");
+    assert.equal(port.last.domain, "returned.example");
+    port.reply("ack");
+    assert.equal(port.messages.length, 5);
+  });
+}
 
 test("reconnect: one alarm, exponential backoff with cap and a finite retry budget", async t => {
   const h = setup(t);
@@ -351,15 +372,16 @@ test("reconnect: worker restores missing alarm and starts a new observation sess
   assert.notEqual(second.last.sessionId, first.last.sessionId);
 });
 
-test("reconnect: hello_ack resets delay; sync ACK resets attempt count", async t => {
+test("reconnect: backoff grows after handshake without sync ACK and resets only after a working connection", async t => {
   const h = setup(t);
   const first = await h.start();
   first.fail();
   const second = await h.retry();
   second.reply("hello_ack");
-  second.fail();
+  t.mock.timers.tick(5_000);
   await flush();
-  assert.equal(h.alarm.scheduledTime - Date.now(), 30_000);
+  assert.ok(second.closed);
+  assert.equal(h.alarm.scheduledTime - Date.now(), 60_000);
   const third = await h.retry();
   third.reply("hello_ack");
   third.reply("ack");

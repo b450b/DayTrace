@@ -27,6 +27,11 @@ test("production builds into its own directory with the Windows host even amid a
     assert.doesNotMatch(read("../dist-prod/" + name), /com\.daytrace\.browser_host\.dev|(?:\/Users\/|[A-Z]:\\Users\\)|(?:from\s+["']node:|node_modules)/u);
   }
   const manifest = JSON.parse(read("../dist-prod/manifest.json"));
+  assert.deepEqual(manifest.permissions, ["tabs", "nativeMessaging", "alarms", "storage"]);
+  assert.equal(manifest.incognito, "not_allowed");
+  for (const key of ["host_permissions", "optional_host_permissions", "content_scripts", "externally_connectable", "content_security_policy"]) {
+    assert.equal(manifest[key], undefined, `Unexpected manifest override: ${key}`);
+  }
   assert.equal(manifest.action.default_popup, "popup.html");
   for (const [size, path] of Object.entries({ ...manifest.icons, ...manifest.action.default_icon })) {
     const icon = readFileSync(new URL("../dist-prod/" + path, import.meta.url));

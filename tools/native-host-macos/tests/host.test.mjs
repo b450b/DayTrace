@@ -77,6 +77,23 @@ test("returns the exact contract error for each rejected fixture", async t => {
   assert.deepEqual((await replies(result.stdout)).slice(1), rejected.map(({ response }) => response));
 });
 
+test("bounded stream of 100 mixed valid and damaged frames stays synchronized and exits on EOF", async t => {
+  const valid = Array.from({ length: 50 }, (_, index) => {
+    const suffix = String(index + 1).padStart(12, "0");
+    return { ...sync, messageId: `a0000000-0000-4000-8000-${suffix}`, sequence: index + 1 };
+  });
+  const malformed = frame(Buffer.from("{"));
+  const result = runHost(t, Buffer.concat([frame(hello), ...valid.flatMap(message => [malformed, frame(message)])]));
+  assert.equal(result.status, 0);
+  const output = await replies(result.stdout);
+  assert.equal(output.length, 101);
+  for (const [index, message] of valid.entries()) {
+    assert.equal(output[index * 2 + 1].code, "invalid_json");
+    assert.equal(output[index * 2 + 2].replyTo, message.messageId);
+    assert.equal(output[index * 2 + 2].status, "accepted");
+  }
+});
+
 test("protocol rejects calls before handshake, repeated hello, wrong session, stale sequence and invalid states", async t => {
   const result = runHost(t, Buffer.concat([
     frame(sync), frame(hello), frame(hello), frame(started), frame(sync),
