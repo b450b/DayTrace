@@ -1,12 +1,12 @@
 # DayTrace для Chrome
 
-Расширение будет передавать контекст активной вкладки локальному приложению DayTrace.
-В фазе №4 Service Worker на TypeScript и Manifest V3 автоматически обновляет
-контекст по событиям Chrome. Он формирует внутренние события для диагностики.
-Передача в приложение и расчёт интервалов относятся к следующим фазам.
+Service Worker на TypeScript и Manifest V3 обновляет контекст активной вкладки по
+событиям Chrome. В фазе №5 расширение передаёт снимки тестовому локальному Host
+на macOS. Подключение к Windows-приложению и расчёт интервалов запланированы.
+[Регистрация и проверка Host](../tools/native-host-macos/README.md).
 
-Для разработки нужны Node.js 22 или новее с npm, Git и Google Chrome с поддержкой
-Manifest V3. На macOS также проверены Node.js 26 и Chrome 158. Сборка использует
+Для разработки нужны Node.js 22 или новее с npm, Git и Google Chrome 120 или новее.
+Версии установленного окружения приведены в документации macOS. Сборка использует
 локальный `tsc` и стандартные модули Node.js. Chrome запускает готовый JavaScript.
 
 ```text
@@ -18,25 +18,35 @@ extension/
   public/
     manifest.json        # имя, версия и путь к Service Worker
   scripts/
-    build.mjs            # запуск tsc и копирование manifest
+    build.mjs            # tsc, manifest и имя Host для сборки
   src/
     service-worker.ts    # запуск, подписки runtime и локальная диагностика
     browser-events.ts    # подписки вкладок и окон
     activity-tracker.ts  # состояние, защита от гонок и публикация
     active-tab.ts        # запросы окна и вкладки через Chrome API
     context.ts           # типы результата и чистая нормализация
+    native-host-config.d.ts
+    native-messaging.ts  # Port, handshake, ACK, resync и повторные попытки
+    native-protocol.ts   # v1, снимок и валидация
   tests/
     active-tab.test.mjs  # сценарии с подменой Chrome API
     activity-tracker.test.mjs
     browser-events.test.mjs
     context.test.mjs     # табличные проверки URL и модели
+    native-messaging.test.mjs
+    native-protocol.test.mjs
+    service-worker.test.mjs
   dist/                  # результат сборки, исключён из Git
     active-tab.js
     activity-tracker.js
     browser-events.js
     context.js
     manifest.json
+    native-host-config.js
+    native-messaging.js
+    native-protocol.js
     service-worker.js
+tools/native-host-macos/ # рядом с extension/, тестовый Host и установка
 ```
 
 ## Сборка и разработка
@@ -51,8 +61,8 @@ npm test
 npm run build
 ```
 
-`typecheck` проверяет типы без генерации файлов. `build` разбирает исходный manifest
-как JSON, компилирует TypeScript и после успешной компиляции копирует manifest в `dist/`.
+`typecheck` проверяет типы без генерации файлов. `build` проверяет исходный manifest,
+компилирует TypeScript, копирует manifest и пишет выбранное имя Host в `dist/`.
 `npm test` собирает расширение и запускает встроенный `node:test` над тем же
 JavaScript, который загружает Chrome. Тесты используют вымышленные данные и подмену
 Chrome API, поэтому им не нужны Chrome, сеть или Desktop. Исходники находятся
@@ -73,7 +83,8 @@ Chrome API, поэтому им не нужны Chrome, сеть или Desktop.
    `extension/dist/`. В диалоге Mac можно нажать Cmd+Shift+G и ввести полный путь
    к этой папке. Итоговый `manifest.json` должен лежать прямо в выбранной папке.
 4. Если DayTrace уже загружен, нажмите **Обновить** (Reload). Если Chrome запросит
-   разрешение `tabs`, оно нужно для чтения заголовка и URL вкладки. Убедитесь, что
+   новое разрешение Native Messaging, оно нужно для локального канала с Host.
+   Разрешение `tabs` используется для чтения заголовка и URL вкладки. Убедитесь, что
    **DayTrace 0.1.0** включён. Кнопка **Ошибки** на карточке показывает причины
    сбоев.
 5. Нажмите ссылку **Service Worker** на карточке и откройте вкладку **Console**.
@@ -201,17 +212,26 @@ URL даёт `missing-url`. Пустой или отсутствующий за�
 а при всплеске событий ожидает только один запрос последнего состояния.
 
 Подписки регистрируются синхронно. После запуска worker заново читает Chrome
-и формирует `state_sync`. Состояние и флаг диагностики хранятся только в памяти.
-`storage.session` мог бы пережить остановку worker, но сохранённое значение всё равно
-нужно перепроверять. Поэтому в этой фазе нет разрешения `storage`. Открытые DevTools
-могут удерживать worker активным. [Жизненный цикл MV3](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle) ·
+и формирует `state_sync`. Состояние вкладки и флаг диагностики хранятся в памяти
+worker. `storage.session` содержит только счётчик и параметры повторного
+подключения, чтобы worker мог восстановить alarm и паузу после пробуждения.
+Открытые DevTools могут удерживать worker активным. [Жизненный цикл MV3](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle) ·
 [События MV3](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/events) ·
 [Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage).
 
-`ActivityEvent` содержит `type`, `occurredAtUtc` и `state`. В фазе №5 транспорт
-подключается к `publishActivityEvent` в `src/service-worker.ts`. После восстановления
-соединения `tracker.sync()` запросит свежий снимок. Внутреннее событие потребуется
-преобразовать в будущий `browser.context` v1 по согласованному контракту.
+## Native Messaging
+
+`publishActivityEvent` передаёт `ActivityEvent` в транспорт. Одно подключение
+`connectNative` обслуживает серию событий. После `hello_ack` транспорт вызывает
+`tracker.sync()`. Свежий снимок уходит первым, а следующие события ждут его ACK.
+События преобразуются в `browser.context` v1 и сохраняют `occurredAtUtc`.
+Промежуточные состояния во время обрыва могут теряться. [Контракт v1](../docs/chrome-extension/integration-contract.md#реализованный-протокол-v1).
+
+Обычная сборка выбирает `com.daytrace.browser_host.dev` из манифеста-шаблона Host.
+Для временного отключения транспорта выполните `DAYTRACE_NATIVE_HOST=disabled npm run build`
+и обновите расширение. Для будущей Windows-сборки можно явно задать
+`DAYTRACE_NATIVE_HOST=com.daytrace.browser_host` после согласования production-имени.
+Точная регистрация, сценарии reconnect и удаление описаны в [руководстве Host](../tools/native-host-macos/README.md).
 
 ## Типичные ошибки
 
@@ -227,12 +247,13 @@ URL даёт `missing-url`. Пустой или отсутствующий за�
 
 ## Разрешения
 
-Manifest запрашивает только `tabs`, чтобы читать `url` и `title` через
-Chrome API по событиям браузера. Инкогнито отключено
-через `incognito: "not_allowed"`. Код также проверяет флаги окна и вкладки.
-Хостовые разрешения, `storage` и `nativeMessaging` отсутствуют. Метаданные
-не передаются, история не ведётся. Консоль получает коды событий и, при включённой
-диагностике, только нормализованные данные. Не копируйте личные заголовки в отчёты.
+Manifest запрашивает `tabs` для снимков Chrome API, `nativeMessaging` для
+локального Port, `alarms` для пробуждения при повторной попытке и `storage`
+для параметров восстановления в памяти Chrome. Инкогнито отключено через
+`incognito: "not_allowed"`, код также проверяет флаги окна и вкладки.
+Расширение отправляет заголовок и hostname только разрешённому локальному Host.
+История отсутствует, полный URL в снимок не входит. Стандартная диагностика
+показывает тип события и код состояния. Не копируйте личные заголовки в отчёты.
 [Разрешения Chrome](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions).
 
 См. [окружение и план проверок на macOS](../docs/chrome-extension/development-macos.md)

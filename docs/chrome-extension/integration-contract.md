@@ -1,8 +1,9 @@
-# Chrome Extension: архитектура и черновой контракт интеграции
+# Архитектура и протокол DayTrace для Chrome
 
-Фаза №1, аудит 2026-11-27 на базе `adbee87`. Это предложение для согласования,
-не реализованный протокол. Окружение и порядок будущих проверок:
-[разработка на macOS](development-macos.md).
+Фаза №5 реализует протокол v1 между Chrome и тестовым Host на macOS. Разделы про Core,
+Desktop и Windows описывают архитектуру для согласования с командой. Ниже сохранён
+снимок аудита фазы №1 от 2026-11-27 на базе `adbee87`.
+[Разработка и проверки на macOS](development-macos.md).
 
 ## Снимок репозитория на момент фазы №1
 
@@ -104,18 +105,14 @@ Storage хранит уже принятые Core данные. Все собы�
 нормализует данные и определяет `TabInfo`. Тесты лежат в `extension/tests/`.
 Внутренний `TabInfo` использует `occurredAtUtc` из черновика. Для успешного
 снимка ему нужен HTTP(S) hostname. Отсутствие контекста представлено отдельным
-результатом `unavailable`. Это не меняет допустимые состояния и nullable-поля
-будущего протокола v1.
+результатом `unavailable`. Параметры v1 определены ниже в разделе протокола.
 
 В фазе №4 `src/browser-events.ts` передаёт сигналы вкладок и окон в
-`src/activity-tracker.ts`. Контроллер публикует внутренние `ActivityEvent`
-со свежим состоянием. В фазе №5 подключить преобразование внутреннего события
-в `browser.context` к `publishActivityEvent` в `src/service-worker.ts`.
-После восстановления соединения вызвать `tracker.sync()`. Это новое чтение
-Chrome с семантикой `state_sync`, которая соответствует `continuity: resync`
-в черновике. Формат событий v1 и правила ACK, retention и выбора источника
-согласуются отдельно. Транспорт пока отсутствует.
-Актуальное дерево и команды находятся в [README расширения](../../extension/README.md).
+`src/activity-tracker.ts`. Трекер публикует `ActivityEvent` со свежим состоянием.
+В фазе №5 `src/service-worker.ts` передаёт эти события транспорту. Транспорт
+вызывает `tracker.sync()` после рукопожатия. Трекер перечитывает Chrome, применяет
+проверку ревизий и публикует `state_sync`. Протокол преобразует внутренние события
+в полные снимки `browser.context`. [Дерево исходников](../../extension/README.md).
 
 ## Chrome API
 
@@ -128,15 +125,15 @@ Chrome с семантикой `state_sync`, которая соответств
 | [`chrome.tabs`](https://developer.chrome.com/docs/extensions/reference/api/tabs) | `query/get` — текущая вкладка; `onActivated` — смена активной вкладки в окне, URL может ещё отсутствовать; `onUpdated` — изменения `url/title`; `onRemoved` — закрытие, включая `isWindowClosing`. Активация в фоне не доказывает фокус Chrome. | Сами подписки не требуют `tabs`; для автоматического доступа к метаданным произвольных вкладок выбрать `tabs`. |
 | [`chrome.windows`](https://developer.chrome.com/docs/extensions/reference/api/windows) | `onFocusChanged` сообщает ID окна либо `WINDOW_ID_NONE`; `onRemoved` — закрытие; `onCreated` — новое окно. `getAll/get` позволяют сверить `focused`, `type`, `state`. В worker «current window» может означать последнее активное, а не сфокусированное окно. | Отдельного permission `windows` нет; метаданные вложенных tabs требуют соответствующего доступа. |
 | [`chrome.runtime`](https://developer.chrome.com/docs/extensions/reference/api/runtime) | `onStartup` относится к запуску профиля, не каждому пробуждению worker; `onInstalled` нужен для установки/обновления. `connectNative` возвращает Port с `onMessage/onDisconnect`. Проверять Promise rejection или `runtime.lastError` в callback. | Для Native Messaging — `nativeMessaging`, для обычных lifecycle-событий отдельного разрешения нет. |
-| [`chrome.storage`](https://developer.chrome.com/docs/extensions/reference/api/storage) | `local` — сохраняемая очередь и ID источника; `session` — сессия браузера и временное состояние между запусками worker. `session` очищается при перезапуске браузера, reload/update/disable расширения. `onChanged` доступен, но отдельная подписка пока не нужна. Операции асинхронны, есть квоты; `localStorage` в worker отсутствует. | `storage`; `unlimitedStorage` не требуется. Не использовать `sync` для активности. |
+| [`chrome.storage`](https://developer.chrome.com/docs/extensions/reference/api/storage) | `session` хранит параметры восстановления между запусками worker. `session` очищается при перезапуске браузера, reload/update/disable расширения. `onChanged` доступен, но отдельная подписка пока не нужна. Операции асинхронны, есть квоты; `localStorage` в worker отсутствует. | `storage`; `unlimitedStorage` не требуется. Не использовать `sync` для активности. |
 
 `activeTab` даёт временный доступ после действия пользователя и не подходит для
 автоматического наблюдения. Host permissions дают доступ к соответствующим сайтам,
 но для метаданных без content scripts достаточно `tabs`; `<all_urls>` не запрашивать.
 См. [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
 и [разрешения tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions).
-В фазе №3 добавлен только `tabs`. Разрешения `storage` и `nativeMessaging`
-относятся к будущему хранению состояния и транспорту.
+Фаза №5 добавляет `nativeMessaging` для Port, `alarms` для восстановления
+и `storage` для сохранения служебного backoff между запусками worker.
 `history`, `cookies`, `scripting`, `webRequest` и доступ к содержимому страниц не нужны.
 
 ### Фокус и несколько окон
@@ -176,17 +173,13 @@ Native port, открытый через `connectNative`, удерживает w
 но при обрыве эта опора исчезает. Не строить корректность на вечной жизни процесса
 или `setInterval`. См. [lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle).
 
-В фазе №4 состояние и флаг подробной диагностики есть только в памяти. Подписки
-регистрируются синхронно, а после каждого запуска worker новое чтение формирует
-`state_sync`. Текущему этапу достаточно чтения Chrome: `storage.session`
-не требуется. [Events in service workers](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/events).
-При подключении транспорта хранение служебных данных и очередь рассматриваются отдельно.
-Для повторов в отсутствие port понадобится `chrome.alarms`, если одного нового события
-недостаточно: это решение будущей фазы транспорта, а не повод добавлять permission сейчас.
-Предлагаемая минимальная версия Chrome — 120: она покрывает используемые возможности
-и минимальный период alarms 30 секунд. Это выбор проекта для согласования, не созданный manifest.
-Alarms могут задерживаться и не будят спящее устройство; наличие нужного alarm нужно
-проверять при запуске worker. См. [alarms](https://developer.chrome.com/docs/extensions/reference/api/alarms).
+Состояние вкладки и флаг подробной диагностики живут в памяти worker.
+Подписки регистрируются синхронно. При запуске worker трекер читает Chrome заново.
+Транспорт проверяет alarm и служебный backoff в `storage.session`. Сам Port,
+снимки и очередь событий в хранилище Chrome не попадают. Нижний порог Chrome 120
+поддерживает базовую задержку alarm 30 секунд. Alarm может запаздывать и выполняется
+после пробуждения устройства. [События Service Worker](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/events) ·
+[Alarms API](https://developer.chrome.com/docs/extensions/reference/api/alarms).
 
 ## Конфиденциальность и нормализация
 
@@ -195,8 +188,8 @@ URL нужен временно для разбора стандартным `UR
 URL, path, query, fragment, credentials или favicon. Для `http/https` передавать
 `URL.hostname` в нижнем регистре: поддомен сохраняется, порт не включается.
 Это hostname, а не eTLD+1; отдельная библиотека Public Suffix сейчас не нужна.
-Для будущего протокола некорректная строка, отсутствующий URL и служебные схемы
-дают `domain: null`, `title: null`. Внутренняя операция фазы №3 в этих случаях
+Некорректная строка, отсутствующий URL и служебные схемы
+дают `domain: null`, `title: null` в сообщениях протокола. Внутренняя операция фазы №3 в этих случаях
 возвращает `unavailable` без метаданных. В фазе №4 контроллер оборачивает этот
 результат во внутреннее событие и очищает текущий контекст.
 Для IPv4/IPv6/IDN фиксировать поведение стандартного URL тестами, не парсить вручную.
@@ -209,55 +202,126 @@ URL, path, query, fragment, credentials или favicon. Для `http/https` пе
 не делает его обезличенным. Согласовать исключения сайтов и политику заголовков.
 Логи транспорта содержат коды ошибок и ID, без title/domain и исходного URL.
 
-## Черновой контракт v1
+## Реализованный протокол v1
 
-Один тип `browser.context` передаёт полный снимок; нет отдельных wire-типов
-«вкладка активирована», «title изменён», «фокус потерян» и «вкладка закрыта».
-Все эти причины отражаются новым состоянием. Для синхронизации отправляется такой же
-снимок с `continuity: resync`; отдельная команда синхронизации на старте не нужна.
+Обмен идёт по одному `chrome.runtime.Port` для каждого соединения. Chrome
+запускает Host как отдельный процесс. Для фазы №5 используется
+`com.daytrace.browser_host.dev`. Предложенное на фазе №1 имя
+`com.daytrace.browser_host` зарезервировано для согласования Windows-интеграции.
+Имя development-сборки берётся из шаблона регистрации. Для другой сборки задаётся
+`DAYTRACE_NATIVE_HOST` на этапе `npm run build`.
 
-Пример вымышленного события:
+| Тип | Направление | Обязательные поля кроме `protocolVersion` и `type` |
+|---|---|---|
+| `hello` | Chrome → Host | `messageId`, `sessionId`, `extensionVersion` |
+| `hello_ack` | Host → Chrome | `replyTo` равен ID hello, `hostVersion`, `mode` равен `development` или `production` |
+| `browser.context` | Chrome → Host | `messageId`, `sessionId`, `sequence`, `eventType`, `occurredAtUtc`, `browserState`, `tabId`, `windowId`, `title`, `domain`, `continuity` |
+| `ack` | Host → Chrome | `replyTo` равен ID снимка, `status` равен `accepted` |
+| `error` | Host → Chrome | `replyTo` равен ID исходного сообщения или `null`, `code`, `retryable` |
+
+Общий `protocolVersion` содержит целое `1`. Поля перечислены исчерпывающе.
+Версии программ содержат от одного до четырёх числовых компонентов через точку
+и занимают до 32 ASCII-символов. Несовпадение версии в ответе на ожидаемое
+сообщение или коррелированный `unsupported_version` блокируют отправку.
+
+| Поле снимка | Правило |
+|---|---|
+| `messageId` | Новый UUID v4 в нижнем регистре для каждого исходящего сообщения, включая hello |
+| `sessionId` | UUID v4 одного экземпляра контроллера worker. При reconnect тот же, при новом worker новый |
+| `sequence` | Целое от 1 до `Number.MAX_SAFE_INTEGER`. Увеличивается на каждом снимке, включая resync. В рамках сессии никогда не сбрасывается. Новый Host принимает любой положительный первый номер, затем проверяет строгое возрастание |
+| `occurredAtUtc` | Момент наблюдения из трекера, а не момент отправки. UTC с миллисекундами, формат `YYYY-MM-DDTHH:mm:ss.sssZ` |
+| `eventType` | Тип исходного `ActivityEvent`, см. таблицу ниже |
+| `browserState` | `focused`, `unfocused` или `unavailable`. Последнее также покрывает фазу инициализации и ошибку Chrome API |
+| `tabId`, `windowId` | Неотрицательные безопасные целые при `focused`, иначе `null`. Chrome ID не являются Windows HWND |
+| `domain` | Канонический HTTP(S) hostname из `URL.hostname`, до 253 символов. Поддерживаются IPv4, IPv6 в скобках и IDN в punycode. Для отсутствующего или неподходящего hostname передаётся `null` |
+| `title` | До 512 Unicode code points, `null` для пустого заголовка, отсутствующего hostname или заголовка с распознанным URL. При `unfocused/unavailable` оба текстовых поля равны `null` |
+| `continuity` | `resync` для `state_sync`, `continuous` для остальных наблюдений. Это признак последовательности снимков, точность системных интервалов определяется в Core |
+
+| `eventType` | Допустимый `browserState` |
+|---|---|
+| `state_sync` | Любой из трёх |
+| `activity_started`, `activity_changed`, `metadata_updated` | `focused` |
+| `activity_stopped` | `unfocused` |
+| `state_unavailable` | `unavailable` |
+
+Полный пример с кириллицей и ответами на него можно воспроизвести через
+[синтетическую сессию](../../tools/native-host-macos/tests/fixtures/session.json)
+и [тест процесса](../../tools/native-host-macos/tests/host.test.mjs).
+Снимок в этой сессии выглядит так.
 
 ```json
 {
   "protocolVersion": 1,
   "type": "browser.context",
-  "eventId": "7d57b765-97eb-46ac-a74b-de3d0df66991",
-  "sourceId": "d639e611-6638-45f2-b122-30a064db811d",
-  "sessionId": "a07b4395-a24a-484e-9a1f-c206f7d063ae",
+  "messageId": "a0000000-0000-4000-8000-000000000002",
+  "sessionId": "b0000000-0000-4000-8000-000000000001",
   "sequence": 1,
+  "eventType": "state_sync",
   "occurredAtUtc": "2026-11-27T06:00:00.000Z",
   "browserState": "focused",
   "tabId": 42,
   "windowId": 7,
-  "title": "Example Domain",
+  "title": "Тестовая страница 😀 漢字",
   "domain": "example.com",
   "continuity": "resync"
 }
 ```
 
-| Поле | Предлагаемое правило |
-|---|---|
-| `protocolVersion` | Целое `1`; неподдерживаемую версию отклонить с диагностикой |
-| `type` | Только `browser.context` для событий v1 |
-| `eventId` | UUID события; при повторе сохранять тот же ID и payload |
-| `sourceId` | Случайный UUID установки/профиля, сохраняемый локально; не fingerprint и не секрет |
-| `sessionId` | UUID сессии наблюдения в `storage.session`; новый после потери session storage, неизменный при обычном перезапуске worker |
-| `sequence` | Положительное безопасное целое JS, возрастает внутри `(sourceId, sessionId)`; serial processing и сохранение envelope до отправки |
-| `occurredAtUtc` | UTC ISO 8601 с миллисекундами и `Z`, создаётся `Date.toISOString()`; время наблюдения, не точный системный момент переключения |
-| `browserState` | `focused`, `unfocused` или `unavailable`; это состояние браузера, не доказательство активности пользователя ОС |
-| `tabId`, `windowId` | Целые неотрицательные Chrome ID при `focused`; иначе оба `null`. Не являются Windows HWND; вне сессии не переиспользовать |
-| `title`, `domain` | Строка либо явный `null`; не `undefined`, не отсутствующее поле. Пустой/неизвестный title нормализуется в `null` |
-| `continuity` | `continuous` только при известной непрерывности доставки, `resync` после запуска, разрыва или потери части очереди |
+### Framing и валидация
 
-Для `unfocused/unavailable` title/domain обязательно `null`; старые данные не повторять.
-`focused` с допустимыми ID и `null`-метаданными разрешён: браузерный фокус известен,
-контекст страницы недоступен. Host проверяет типы, enum, конечность и диапазон чисел,
-формат UUID, время UTC, совместимость полей, размер UTF-8 и hostname без path/query/port.
-TypeScript-типы не заменяют проверку JSON на границе C#.
-Предлагаемые прикладные лимиты: title до 512 Unicode code points (обрезать при
-нормализации), domain до 253 символов, весь JSON до 16 KiB. Это лимиты DayTrace,
-не лимиты Chrome; в C# нельзя считать Unicode code points через один `string.Length`.
+Каждый кадр содержит четырёхбайтовый беззнаковый размер тела в native byte
+order, затем JSON в UTF-8. На Apple Silicon и Windows x64/ARM64 порядок little-endian,
+младший байт идёт первым. В C# можно прочитать четыре байта циклом и использовать
+`BinaryPrimitives.ReadUInt32LittleEndian` на этих платформах. Размер измеряется в
+байтах UTF-8. DayTrace принимает максимум 16 КиБ тела в каждом направлении.
+Пределы Chrome составляют 64 МиБ к Host и 1 МиБ к Chrome. В Windows открывать
+stdin/stdout как бинарные потоки. [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging).
+
+В stdin могут поступать части кадра или несколько кадров сразу. Чистый EOF
+между кадрами завершает Host штатно. Нулевая или чрезмерная длина и EOF
+посреди кадра завершают поток с ошибкой. Невалидный JSON или UTF-8 в полном
+кадре получают `error` с `replyTo: null`, после чего Host может читать следующий
+кадр. stdout предназначен для кадров, stderr для диагностики.
+
+Установщик добавляет в `allowed_origins` один точный origin
+`chrome-extension://<extension-id>/`. Chrome проверяет этот список, тестовый
+процесс дополнительно сравнивает origin первого аргумента Chrome с регистрацией.
+Манифест Host и манифест расширения — отдельные файлы. В Windows значение по
+умолчанию ключа `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.daytrace.browser_host`
+указывает на полный путь манифеста. Пользовательский путь macOS и команды установки
+приведены в [руководстве Host](../../tools/native-host-macos/README.md).
+
+### Handshake, ACK и восстановление
+
+1. Chrome отправляет `hello` после открытия Port. Host сохраняет `sessionId`
+   после успешной проверки и отвечает `hello_ack` с соответствующим `replyTo`.
+2. Транспорт запрашивает свежее чтение через `tracker.sync()`. Первым снимком
+   после каждого hello должен быть `state_sync`. Последующие события отправляются
+   после подтверждения первого снимка и в порядке публикации. На handshake,
+   ожидание снимка и ACK отведено по 5 секунд.
+3. ACK означает, что тестовый Host получил и провалидировал снимок. Только
+   текущий Port и ожидаемый `replyTo` подтверждают сообщение. Повторный или
+   незнакомый ACK игнорируется. `postMessage` лишь ставит данные на отправку.
+4. В памяти максимум один неподтверждённый снимок и 16 следующих событий.
+   Если очередь заполнена, транспорт сбрасывает её и после ACK запрашивает
+   свежий resync. При обрыве очередь очищается. После reconnect отправляется
+   новый снимок с новым ID. Промежуточная история за время обрыва может теряться.
+5. Ошибки тестового Host получают `retryable: false`. Коды
+   `invalid_message`, `unexpected_message`, `invalid_sequence`,
+   `unsupported_version`, `invalid_json`, `invalid_utf8` описывают причину
+   без исходных данных. Планируемая фаза №6 может использовать
+   `desktop_unavailable` и `retryable: true`. Некоррелированный error не
+   подтверждает отправку, поэтому её срок всё равно истечёт.
+6. При временном сбое используется один разовый alarm с backoff 30, 60, 120,
+   240, 300 секунд и пределом шесть последовательных повторов. Отсутствующий
+   или незапускаемый Host получает задержку от 120 секунд. Валидный hello_ack
+   сбрасывает задержку, принятый resync сбрасывает счётчик попыток. Forbidden,
+   несовместимая версия и коррелированная неповторяемая ошибка ставят транспорт
+   на паузу. При старте worker проверяет служебный таймер и при необходимости
+   воссоздаёт его. Явное обновление расширения сбрасывает паузу.
+7. Рабочая логика опирается на наблюдения. Повторного воспроизведения
+   неподтверждённой очереди и гарантий доставки каждого перехода нет.
+   Тестовый Host проверяет монотонность последовательности в рамках своего Port.
 
 ### Время и интервалы
 
@@ -289,108 +353,20 @@ Core дополнительно фиксирует время приёма; ск
 доставку последнего события; восстановление опирается также на системный сборщик
 и состояние канала, а не на обязательное сообщение при завершении worker.
 
-### Доставка, подтверждения и восстановление
+## Что согласовать для фазы №6
 
-Предложение для будущей фазы №5:
+1. Закрепить production-имя Host, минимальную версию Chrome, стабильные dev и
+   production Extension ID, правила установки и политику исключения заголовков.
+2. Реализовать framing и v1 в C# с теми же пределами и синтетическими fixtures.
+   Для проверки провалидированного сообщения использовать явный ACK.
+   Политику durable ACK и дедупликации согласовать отдельно.
+3. Согласовать локальный IPC BrowserHost → Desktop, пользовательские права и
+   поведение без Desktop. При EOF, обрыве IPC или падении Host сразу сбрасывать
+   достоверность прежней вкладки. Следующий resync задаёт текущий контекст
+   без начисления времени за недоступный промежуток.
+4. Основные Windows-проверки охватывают HKCU, настоящий Chrome Port, запуск C#,
+   активное окно и процесс, несколько профилей, idle/lock/pause и перезапуски.
+5. Согласовать правила интервалов Core и использование domain в Storage.
 
-1. Все переходы обрабатывать последовательно. До `postMessage` сохранить envelope
-   и очередь; не вычислять sequence независимо из конкурентных callbacks.
-2. Использовать `connectNative` и один неподтверждённый event за раз.
-   Дедупликация повторов — по `(sourceId, eventId)` в Core/приёмнике,
-   с durable фиксацией принятого события или результата его применения.
-3. Host пересылает ACK только после durable принятия Core либо durable локальной
-   очередью с обязанностью последующей доставки. Получение host в память не означает успех.
-   Повтор после потери ACK возвращает `duplicate` без повторного изменения интервала.
-4. Если Desktop не запущен, host возвращает retryable ошибку. Chrome продолжает
-   наблюдение; автоматический запуск UI не нужен. Обрыв port и timeout означают
-   неизвестный результат, повторить тот же eventId после подключения.
-5. Предварительный backoff: 1, 2, 4, 8, 16, затем максимум 30 секунд с jitter;
-   устойчивое пробуждение через alarms и нужный permission реализовать только в фазе №5.
-   Короткие задержки возможны лишь пока worker жив; после остановки использовать
-   alarm с допустимой для Chrome задержкой, без обещания повтора ровно через секунду.
-   Не выполнять горячий бесконечный reconnect в `onDisconnect`.
-6. Очередь в `storage.local`: предварительно до 256 событий, до 1 MiB и возраст до
-   15 минут. При переполнении/истечении удалять старые по явной политике и фиксировать
-   разрыв; эти числа подлежат согласованию. Ошибки записи и квоты обрабатывать,
-   невозможность сохранить не выдавать за гарантированную доставку.
-7. После reconnect повторить неподтверждённые события по порядку, затем отправить
-   новый актуальный снимок `resync`. При новой sessionId старые записи могут быть
-   приняты только как исторические наблюдения; не применять их как текущее состояние.
-   Снимок `resync` не разрешает начислить время за весь период отсутствия связи.
-8. При пробуждении worker восстановить очередь и sessionId, сверить Chrome;
-   при перезапуске Chrome/reload расширения создать новую сессию.
-   После перезапуска host не терять durable дедупликацию в Desktop.
-   Одинаковый снимок в непрерывной работе можно не отправлять повторно,
-   но resync после разрыва обязателен даже при тех же title/domain.
-
-Пример успешного ответа после приёма (тестовый host должен явно обозначаться как тестовый):
-
-```json
-{
-  "protocolVersion": 1,
-  "type": "ack",
-  "eventId": "7d57b765-97eb-46ac-a74b-de3d0df66991",
-  "status": "accepted"
-}
-```
-
-`status` — `accepted` или `duplicate`; оба позволяют удалить запись очереди.
-Ответ проверяется по версии, типу и ожидаемому eventId; `postMessage` сам по себе не ACK.
-Предлагаемый ответ на ошибку:
-
-```json
-{
-  "protocolVersion": 1,
-  "type": "error",
-  "eventId": "7d57b765-97eb-46ac-a74b-de3d0df66991",
-  "code": "desktop_unavailable",
-  "retryable": true
-}
-```
-
-Неизвестная версия/невалидный payload — `retryable: false`, событие не повторять
-бесконечно, отметить разрыв и диагностическую причину без содержимого страницы.
-Для неразбираемого envelope eventId может быть `null`; нарушение framing требует
-закрыть поток, а не пытаться читать JSON из произвольного смещения.
-На обеих сторонах валидировать вход; ACK не из ожидаемого port не принимать.
-
-### Native Messaging
-
-По [официальной документации Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging):
-
-- Формат — UTF-8 JSON с 4-байтовой длиной в native byte order перед каждым сообщением.
-  Длина в байтах, не символах; на целевых Apple Silicon/Windows x64 это little-endian.
-- stdin/stdout — только протокол; логи в stderr. Чтение может быть частичным;
-  обрабатывать несколько кадров, неверную длину и EOF. На Windows нужен binary mode.
-- Host → Chrome: максимум 1 MB; Chrome → host: 64 MiB. Прикладной предел DayTrace меньше.
-- `connectNative` запускает отдельный процесс до уничтожения port;
-  `sendNativeMessage` запускает процесс для каждого сообщения. Выбираем port.
-- Host manifest: `name`, `description`, `path`, `type: stdio`, `allowed_origins`.
-  Последнее — точные `chrome-extension://<extension-id>/`, без wildcard.
-  Это отдельный файл от manifest расширения.
-- Предлагаемое имя host: `com.daytrace.browser_host`, ещё не зарегистрировано.
-  На Mac `path` абсолютный; Chrome передаёт caller origin host-процессу.
-- macOS, пользователь Google Chrome:
-  `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.daytrace.browser_host.json`.
-- Windows: значение по умолчанию в
-  `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.daytrace.browser_host`
-  указывает на полный путь host manifest; возможна системная регистрация HKLM.
-
-Extension ID загрузки разработчика нужно проверять в `chrome://extensions`.
-При его изменении обновить `allowed_origins`; перед командной интеграцией согласовать
-стабильный dev ID и отдельно production ID. Не хранить закрытые ключи в репозитории.
-Manifest регистрации и executable launcher сейчас не создаются.
-
-## Что согласовать с командой
-
-1. JSON v1, имена полей, лимиты, политика title/исключений и минимальная версия Chrome.
-2. Host name, dev/production Extension ID, регистрация и установка на Windows.
-3. Локальный IPC BrowserHost → Desktop, пользовательские права и поведение без Desktop.
-4. Durable ACK/дедупликация, место сохранения очереди, retention, backoff и признак разрыва.
-5. Арбитраж системного и браузерного фокуса, несколько профилей/окон, late events,
-   восстановление после сбоя и правила idle/lock/pause без двойного учёта.
-6. Нужен ли domain в доменной модели/SQLite: сейчас такого поля нет.
-
-Эти вопросы не блокируют создание изолированного расширения в фазе №2.
-До настоящей интеграции фазы №5 нельзя считать предложенные правила реализованными
-или обещать точность учёта времени и полную доставку при любых сбоях.
+Фаза №5 проверяет протокол и локальные потоки на macOS. C# BrowserHost, IPC к
+Desktop и расчёт интервалов остаются задачами следующей интеграции.

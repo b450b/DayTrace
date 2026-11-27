@@ -3,7 +3,8 @@
   "name": "DayTrace",
   "version": "0.1.0",
   "description": "Browser activity tracking extension for DayTrace.",
-  "permissions": ["tabs"],
+  "minimum_chrome_version": "120",
+  "permissions": ["tabs", "nativeMessaging", "alarms", "storage"],
   "incognito": "not_allowed",
   "action": {
     "default_title": "DayTrace"

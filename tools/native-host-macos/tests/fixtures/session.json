@@ -1,0 +1,69 @@
+[
+  {
+    "protocolVersion": 1,
+    "type": "hello",
+    "messageId": "a0000000-0000-4000-8000-000000000001",
+    "sessionId": "b0000000-0000-4000-8000-000000000001",
+    "extensionVersion": "0.1.0"
+  },
+  {
+    "protocolVersion": 1,
+    "type": "browser.context",
+    "messageId": "a0000000-0000-4000-8000-000000000002",
+    "sessionId": "b0000000-0000-4000-8000-000000000001",
+    "sequence": 1,
+    "eventType": "state_sync",
+    "occurredAtUtc": "2026-11-27T06:00:00.000Z",
+    "browserState": "focused",
+    "tabId": 42,
+    "windowId": 7,
+    "title": "Тестовая страница 😀 漢字",
+    "domain": "example.com",
+    "continuity": "resync"
+  },
+  {
+    "protocolVersion": 1,
+    "type": "browser.context",
+    "messageId": "a0000000-0000-4000-8000-000000000003",
+    "sessionId": "b0000000-0000-4000-8000-000000000001",
+    "sequence": 2,
+    "eventType": "activity_started",
+    "occurredAtUtc": "2026-11-27T06:00:01.000Z",
+    "browserState": "focused",
+    "tabId": 42,
+    "windowId": 7,
+    "title": "Synthetic tab",
+    "domain": "example.com",
+    "continuity": "continuous"
+  },
+  {
+    "protocolVersion": 1,
+    "type": "browser.context",
+    "messageId": "a0000000-0000-4000-8000-000000000004",
+    "sessionId": "b0000000-0000-4000-8000-000000000001",
+    "sequence": 3,
+    "eventType": "activity_changed",
+    "occurredAtUtc": "2026-11-27T06:00:02.000Z",
+    "browserState": "focused",
+    "tabId": 43,
+    "windowId": 7,
+    "title": null,
+    "domain": "example.org",
+    "continuity": "continuous"
+  },
+  {
+    "protocolVersion": 1,
+    "type": "browser.context",
+    "messageId": "a0000000-0000-4000-8000-000000000005",
+    "sessionId": "b0000000-0000-4000-8000-000000000001",
+    "sequence": 4,
+    "eventType": "state_sync",
+    "occurredAtUtc": "2026-11-27T06:00:03.000Z",
+    "browserState": "unfocused",
+    "tabId": null,
+    "windowId": null,
+    "title": null,
+    "domain": null,
+    "continuity": "resync"
+  }
+]
