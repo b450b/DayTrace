@@ -518,3 +518,27 @@ test("production retries an unavailable Desktop at handshake or sync and then se
   restored.reply("ack");
   assert.equal(console.info.mock.calls.at(-1).arguments[0], "[DayTrace] Connection restored");
 });
+
+test("privacy pause replaces unsent activity while an older message awaits ACK", async t => {
+  const h = setup(t);
+  const port = await h.ready();
+  h.transport.publish(event("activity_started", active("sent.example")));
+  h.transport.publish(event("activity_changed", active("queued.example")));
+  h.transport.publish(event("activity_stopped", { status: "inactive", reason: "tracking-paused" }));
+  port.reply("ack");
+  assert.equal(port.last.eventType, "activity_stopped");
+  assert.equal(port.last.domain, null);
+  port.reply("ack");
+  assert.equal(port.messages.some(message => message.domain === "queued.example"), false);
+});
+
+test("privacy pause during an outstanding synchronization read sends an immediate inactive sync", async t => {
+  const h = setup(t, () => {});
+  const port = await h.start();
+  port.reply("hello_ack");
+  h.transport.publish(event("activity_stopped", { status: "inactive", reason: "tracking-paused" }));
+  assert.equal(port.last.eventType, "state_sync");
+  assert.equal(port.last.domain, null);
+  port.reply("ack");
+  assert.equal(h.transport.getSnapshot().state, "connected");
+});

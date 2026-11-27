@@ -12,9 +12,11 @@ function checkWindow(window: chrome.windows.Window | undefined) {
   return null;
 }
 
-export async function getActiveTabInfo(api: TabApi = chrome): Promise<ActiveTabResult> {
+export async function getActiveTabInfo(api: TabApi = chrome, signal?: AbortSignal): Promise<ActiveTabResult> {
   try {
+    signal?.throwIfAborted();
     const window = await api.windows.getLastFocused().catch(async (error: unknown) => {
+      signal?.throwIfAborted();
       if ((await api.windows.getAll()).length === 0) return null;
       throw error;
     });
@@ -24,6 +26,7 @@ export async function getActiveTabInfo(api: TabApi = chrome): Promise<ActiveTabR
     const windowId = window.id;
     if (!isChromeId(windowId)) return unavailable("missing-window-id");
 
+    signal?.throwIfAborted();
     const [tab] = await api.tabs.query({ active: true, windowId });
     if (!tab?.active) return unavailable("no-active-tab");
     if (tab.incognito) return unavailable("incognito");
@@ -31,9 +34,12 @@ export async function getActiveTabInfo(api: TabApi = chrome): Promise<ActiveTabR
     if (!isChromeId(tab.windowId)) return unavailable("missing-window-id");
     if (tab.windowId !== windowId) return unavailable("tab-changed");
 
+    signal?.throwIfAborted();
     const currentTab = await api.tabs.get(tab.id);
+    signal?.throwIfAborted();
     const observedAt = new Date();
     const currentWindow = await api.windows.get(windowId);
+    signal?.throwIfAborted();
     const currentWindowIssue = checkWindow(currentWindow);
     if (currentWindowIssue) return currentWindowIssue;
     if (currentWindow.id !== windowId) return unavailable("no-focused-window");

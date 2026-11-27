@@ -12,19 +12,29 @@ const MAX_RETRIES = 6;
 const RESPONSE_TIMEOUT_MS = 5_000;
 const MAX_QUEUED_EVENTS = 16;
 
-type ConnectionState = "disabled" | "disconnected" | "handshaking" | "synchronizing" |
+export type ConnectionState = "disabled" | "disconnected" | "connecting" | "handshaking" | "synchronizing" |
   "connected" | "waiting" | "blocked";
+export type ConnectionError = "host-not-found" | "host-forbidden" | "host-start-failed" | "host-disconnected" |
+  "desktop-unavailable" | "incompatible-version" | "wrong-host-mode" | "timeout" | "communication-error";
+
+export interface ConnectionSnapshot {
+  state: ConnectionState;
+  error: ConnectionError | null;
+  hostMode: HostMode | null;
+}
 
 interface Recovery {
   attempts: number;
   delay: number;
   retryAt: number | null;
+  error?: ConnectionError;
 }
 
 interface Connection {
   port: chrome.runtime.Port;
   pending?: Hello | BrowserContext;
   timer?: ReturnType<typeof setTimeout>;
+  mode?: HostMode;
 }
 
 interface Options {
@@ -34,23 +44,27 @@ interface Options {
   runtime: Pick<typeof chrome.runtime, "connectNative" | "getManifest" | "lastError">;
   alarms: Pick<typeof chrome.alarms, "get" | "create" | "clear">;
   storage: Pick<typeof chrome.storage.session, "get" | "set">;
+  onChange?: () => void;
 }
 
-function classifyDisconnect(message: string | undefined): { reason: string; minimumDelay?: number; blocked?: boolean } {
+function classifyDisconnect(message: string | undefined): {
+  reason: string; code: ConnectionError; minimumDelay?: number; blocked?: boolean;
+} {
   const error = message?.toLowerCase() ?? "";
-  if (error.includes("not found")) return { reason: "Native host not found", minimumDelay: 120_000 };
+  if (error.includes("not found")) return { reason: "Native host not found", code: "host-not-found", minimumDelay: 120_000 };
   if (error.includes("forbidden") || error.includes("invalid native messaging host name")) {
-    return { reason: "Native host configuration or access denied", blocked: true };
+    return { reason: "Native host configuration or access denied", code: "host-forbidden", blocked: true };
   }
-  if (error.includes("failed to start")) return { reason: "Failed to start native host", minimumDelay: 120_000 };
-  if (error.includes("communicating")) return { reason: "Native host communication error" };
-  return { reason: "Native host disconnected" };
+  if (error.includes("failed to start")) return { reason: "Failed to start native host", code: "host-start-failed", minimumDelay: 120_000 };
+  if (error.includes("communicating")) return { reason: "Native host communication error", code: "communication-error" };
+  return { reason: "Native host disconnected", code: "host-disconnected" };
 }
 
-export function createNativeTransport({ hostName, hostMode, requestSync, runtime, alarms, storage }: Options) {
+export function createNativeTransport({ hostName, hostMode, requestSync, runtime, alarms, storage, onChange }: Options) {
   const sessionId = crypto.randomUUID();
   let sequence = 0;
   let state: ConnectionState = "disabled";
+  let error: ConnectionError | null = null;
   let connection: Connection | undefined;
   let lifecycle = 0;
   let attempts = 0;
@@ -60,6 +74,12 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   let wasReady = false;
   const queue: ActivityEvent[] = [];
   let needsResync = false;
+
+  function update(next: ConnectionState, reason: ConnectionError | null = null): void {
+    state = next;
+    error = reason;
+    onChange?.();
+  }
 
   function run(operation: () => Promise<void>): Promise<void> {
     operations = operations.then(operation).catch(() => {
@@ -73,10 +93,19 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
       try {
         await storage.set({ [RECOVERY_KEY]: recovery });
       } finally {
-        if (recovery?.retryAt != null) await alarms.create(RECONNECT_ALARM, { when: recovery.retryAt });
+        if (recovery?.retryAt != null) await armRetry(recovery.retryAt);
         else await alarms.clear(RECONNECT_ALARM);
       }
     });
+  }
+
+  async function armRetry(when: number): Promise<void> {
+    try {
+      await alarms.create(RECONNECT_ALARM, { when });
+    } catch {
+      if (state === "waiting" && retryAt === when) update("disconnected", "communication-error");
+      console.warn("[DayTrace] Could not schedule native retry alarm");
+    }
   }
 
   function clearTimer(current: Connection): void {
@@ -93,33 +122,36 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     if (!alreadyDisconnected) current.port.disconnect();
   }
 
-  function fail(reason: string, { minimumDelay = 0, blocked = false } = {}): void {
+  function fail(reason: string, {
+    minimumDelay = 0, blocked = false, code = "communication-error",
+  }: { minimumDelay?: number; blocked?: boolean; code?: ConnectionError } = {}): void {
     console.warn(`[DayTrace] ${reason}`);
     if (blocked || attempts >= MAX_RETRIES) {
-      state = "blocked";
-      void save({ attempts, delay, retryAt: null });
-      console.warn("[DayTrace] Native reconnect paused; reload the extension to try again");
+      update("blocked", code);
+      void save({ attempts, delay, retryAt: null, error: code });
+      console.warn("[DayTrace] Native reconnect paused; request a new connection to try again");
       return;
     }
     attempts++;
     const wait = Math.max(delay, minimumDelay);
     delay = Math.min(wait * 2, MAX_DELAY_MS);
     retryAt = Date.now() + wait;
-    state = "waiting";
-    void save({ attempts, delay, retryAt });
+    update("waiting", code);
+    void save({ attempts, delay, retryAt, error: code });
     console.info(`[DayTrace] Reconnect scheduled in ${wait / 1_000}s (${attempts}/${MAX_RETRIES})`);
   }
 
-  function failConnection(current: Connection, reason: string, blocked = false): void {
+  function failConnection(current: Connection, reason: string, blocked = false,
+    code?: ConnectionError): void {
     if (connection !== current) return;
     close(current);
-    fail(reason, { blocked });
+    fail(reason, { blocked, code });
   }
 
   function waitFor(current: Connection, reason: string): void {
     clearTimer(current);
     const timer = setTimeout(() => {
-      if (current.timer === timer) failConnection(current, reason);
+      if (current.timer === timer) failConnection(current, reason, false, "timeout");
     }, RESPONSE_TIMEOUT_MS);
     current.timer = timer;
   }
@@ -140,7 +172,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   }
 
   function sync(current: Connection): void {
-    state = "synchronizing";
+    update("synchronizing");
     waitFor(current, "Native state synchronization timeout");
     try {
       requestSync();
@@ -159,7 +191,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     const message = asObject(raw);
     if (message?.replyTo === pending.messageId && isProtocolVersion(message.protocolVersion) &&
         message.protocolVersion !== PROTOCOL_VERSION) {
-      failConnection(current, "Incompatible native protocol version", true);
+      failConnection(current, "Incompatible native protocol version", true, "incompatible-version");
       return;
     }
     const response = parseHostResponse(raw);
@@ -170,9 +202,9 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     if (response.replyTo !== pending.messageId) return;
     if (response.type === "error") {
       const incompatible = response.code === "unsupported_version";
-      if (incompatible) failConnection(current, "Incompatible native protocol version", true);
+      if (incompatible) failConnection(current, "Incompatible native protocol version", true, "incompatible-version");
       else if (response.code === "desktop_unavailable") {
-        failConnection(current, "DayTrace desktop unavailable (desktop_unavailable)", !response.retryable);
+        failConnection(current, "DayTrace desktop unavailable (desktop_unavailable)", !response.retryable, "desktop-unavailable");
       } else failConnection(current, `Native host rejected message (${response.code})`, !response.retryable);
       return;
     }
@@ -181,22 +213,24 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
       return;
     }
     if (response.type === "hello_ack" && hostMode && response.mode !== hostMode) {
-      failConnection(current, `Unexpected native host mode (expected ${hostMode}, received ${response.mode})`, true);
+      failConnection(current, `Unexpected native host mode (expected ${hostMode}, received ${response.mode})`, true, "wrong-host-mode");
       return;
     }
     current.pending = undefined;
     clearTimer(current);
-    if (pending.type === "hello") {
+    if (response.type === "hello_ack") {
+      current.mode = response.mode;
       delay = FIRST_DELAY_MS;
       console.info("[DayTrace] Handshake completed");
       sync(current);
       return;
     }
 
-    if (pending.eventType === "state_sync") console.info("[DayTrace] State synchronized");
-    else console.debug(`[DayTrace] Activity event acknowledged (${pending.eventType})`);
+    if (pending.type === "browser.context" && pending.eventType !== "state_sync") {
+      console.debug(`[DayTrace] Activity event acknowledged (${pending.eventType})`);
+    } else console.info("[DayTrace] State synchronized");
     if (state === "synchronizing") {
-      state = "connected";
+      update("connected");
       if (attempts > 0) void save(null);
       attempts = 0;
       if (wasReady) console.info("[DayTrace] Connection restored");
@@ -212,6 +246,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   }
 
   function connect(): void {
+    update("connecting");
     console.info("[DayTrace] Connecting to native host");
     let port: chrome.runtime.Port;
     try {
@@ -222,7 +257,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     }
     const current: Connection = { port };
     connection = current;
-    state = "handshaking";
+    update("handshaking");
     port.onMessage.addListener(raw => receive(current, raw));
     port.onDisconnect.addListener(() => {
       const error = runtime.lastError?.message;
@@ -244,7 +279,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
 
   function start(): Promise<void> {
     if (state !== "disabled") return operations;
-    state = "disconnected";
+    update("connecting");
     const generation = ++lifecycle;
     return run(async () => {
       let recovery: Recovery | null = null;
@@ -261,34 +296,53 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
         attempts = recovery.attempts;
         delay = recovery.delay;
         if (recovery.retryAt === null) {
-          state = "blocked";
+          update("blocked", recovery.error);
           if (alarm) await alarms.clear(RECONNECT_ALARM);
           return;
         }
         if (recovery.retryAt > Date.now()) {
           retryAt = recovery.retryAt;
-          state = "waiting";
-          if (alarm?.scheduledTime !== retryAt) await alarms.create(RECONNECT_ALARM, { when: retryAt });
+          update("waiting", recovery.error);
+          if (alarm?.scheduledTime !== retryAt) await armRetry(retryAt);
           return;
         }
       }
-      if (alarm) await alarms.clear(RECONNECT_ALARM);
+      if (alarm) {
+        await alarms.clear(RECONNECT_ALARM).catch(() => console.warn("[DayTrace] Could not clear native retry alarm"));
+      }
       if (generation === lifecycle) connect();
     });
   }
 
-  function stop(): Promise<void> {
+  function reset(): Promise<void> {
     lifecycle++;
-    state = "disabled";
     if (connection) close(connection);
+    state = "disabled";
     attempts = 0;
     delay = FIRST_DELAY_MS;
     return save(null);
   }
 
+  function stop(): Promise<void> {
+    const cleared = reset();
+    update("disabled");
+    return cleared;
+  }
+
+  function reconnect(): Promise<void> {
+    if (state === "connecting" || state === "handshaking" || state === "synchronizing") return operations;
+    void reset();
+    return start();
+  }
+
   function publish(event: ActivityEvent): void {
     const current = connection;
     if (!current || state === "handshaking") return;
+    if (event.state.status === "inactive" && event.state.reason === "tracking-paused") {
+      queue.length = 0;
+      needsResync = false;
+      if (state === "synchronizing" && !current.pending) event = { ...event, type: "state_sync" };
+    }
     if (state === "synchronizing" && !current.pending && event.type !== "state_sync") return;
     if (!current.pending) {
       send(current, event);
@@ -304,5 +358,9 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     queue.push(event);
   }
 
-  return { start, stop, publish, onRetryAlarm };
+  function getSnapshot(): ConnectionSnapshot {
+    return { state, error, hostMode: connection?.mode ?? null };
+  }
+
+  return { start, stop, reconnect, publish, onRetryAlarm, getSnapshot };
 }

@@ -2,7 +2,7 @@ import { unavailable, type ActiveTabResult, type TabInfo, type UnavailableReason
 
 export type BrowserActivityState =
   | { status: "active"; tab: TabInfo }
-  | { status: "inactive"; reason: "browser-unfocused" | "no-browser-window" }
+  | { status: "inactive"; reason: "browser-unfocused" | "no-browser-window" | "tracking-paused" }
   | { status: "unavailable"; reason: Exclude<UnavailableReason, "api-error" | "no-focused-window" | "no-browser-window"> }
   | { status: "unknown"; reason: "initializing" | "api-error" };
 
@@ -54,18 +54,22 @@ function transition(previous: BrowserActivityState, next: BrowserActivityState):
 }
 
 export function createActivityTracker(
-  read: () => Promise<ActiveTabResult>,
+  read: (signal: AbortSignal) => Promise<ActiveTabResult>,
   publish: (event: ActivityEvent) => void,
   now = () => new Date().toISOString(),
+  initiallyEnabled = true,
 ) {
-  let state: BrowserActivityState = { status: "unknown", reason: "initializing" };
+  const pausedState = { status: "inactive", reason: "tracking-paused" } as const;
+  let enabled = initiallyEnabled;
+  let reads = new AbortController();
+  let state: BrowserActivityState = enabled ? { status: "unknown", reason: "initializing" } : pausedState;
   let needsSync = true;
   let revision = 0;
   let inFlight = 0;
   let pending = false;
 
-  function apply(next: BrowserActivityState): void {
-    const type = needsSync ? "state_sync" : transition(state, next);
+  function apply(next: BrowserActivityState, forcedType?: ActivityEventType): void {
+    const type = forcedType ?? (needsSync ? "state_sync" : transition(state, next));
     needsSync = false;
     state = next;
     if (type === null) return;
@@ -76,7 +80,7 @@ export function createActivityTracker(
     try {
       let result: ActiveTabResult;
       try {
-        result = await read();
+        result = await read(reads.signal);
       } catch {
         result = unavailable("api-error");
       }
@@ -89,28 +93,49 @@ export function createActivityTracker(
 
   function pump(): void {
     // shortcut: keep two reads and one pending refresh; intermediate snapshots may coalesce.
-    if (!pending || inFlight >= 2) return;
+    if (!enabled || !pending || inFlight >= 2) return;
     pending = false;
     inFlight++;
     void readLatest(revision).catch(() => console.warn("[DayTrace] Activity publisher failed"));
   }
 
   function refresh(): void {
+    if (!enabled) return;
     revision++;
     pending = true;
     pump();
   }
 
   function loseFocus(): void {
+    if (!enabled) return;
     revision++;
     pending = false;
     apply({ status: "inactive", reason: "browser-unfocused" });
   }
 
   function sync(): void {
+    if (!enabled) {
+      apply(pausedState, "state_sync");
+      return;
+    }
     needsSync = true;
     refresh();
   }
 
-  return { refresh, loseFocus, sync };
+  function setEnabled(next: boolean): void {
+    if (enabled === next) return;
+    enabled = next;
+    revision++;
+    pending = false;
+    if (!enabled) {
+      reads.abort();
+      apply(pausedState, "activity_stopped");
+      return;
+    }
+    reads = new AbortController();
+    state = { status: "unknown", reason: "initializing" };
+    sync();
+  }
+
+  return { refresh, loseFocus, sync, setEnabled, isEnabled: () => enabled, getState: () => state };
 }

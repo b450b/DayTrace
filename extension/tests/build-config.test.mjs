@@ -19,8 +19,24 @@ test("production builds into its own directory with the Windows host even amid a
   assert.deepEqual(JSON.parse(read("../dist-prod/manifest.json")), JSON.parse(read("../public/manifest.json")));
   const artifact = readdirSync(new URL("../dist-prod/", import.meta.url));
   assert.ok(artifact.includes("service-worker.js"));
-  for (const name of artifact) {
-    assert.match(name, /^(manifest\.json|[a-z-]+\.js)$/u);
+  assert.ok(artifact.includes("popup.js"));
+  assert.ok(artifact.includes("popup.css"));
+  assert.ok(artifact.includes("icons"));
+  for (const name of artifact.filter(name => name !== "icons")) {
+    assert.match(name, /^(manifest\.json|popup\.(html|css)|[a-z-]+\.js)$/u);
     assert.doesNotMatch(read("../dist-prod/" + name), /com\.daytrace\.browser_host\.dev|(?:\/Users\/|[A-Z]:\\Users\\)|(?:from\s+["']node:|node_modules)/u);
+  }
+  const manifest = JSON.parse(read("../dist-prod/manifest.json"));
+  assert.equal(manifest.action.default_popup, "popup.html");
+  for (const [size, path] of Object.entries({ ...manifest.icons, ...manifest.action.default_icon })) {
+    const icon = readFileSync(new URL("../dist-prod/" + path, import.meta.url));
+    assert.equal(icon.readUInt32BE(16), Number(size));
+    assert.equal(icon.readUInt32BE(20), Number(size));
+  }
+  const html = read("../dist-prod/popup.html");
+  assert.doesNotMatch(html, /https?:\/\/|on(?:click|change)=|<script(?![^>]*\bsrc=)/iu);
+  for (const match of html.matchAll(/(?:src|href)="([^"#]+)(?:#([^"]+))?"/gu)) {
+    const resource = read("../dist-prod/" + match[1]);
+    if (match[2]) assert.ok(resource.includes(`id="${match[2]}"`));
   }
 });

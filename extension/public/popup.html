@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DayTrace</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <main class="frame">
+    <section id="dashboard" class="screen" aria-labelledby="brand">
+      <header class="header">
+        <img class="logo" src="icons/logo.svg" width="42" height="42" alt="">
+        <h1 id="brand">DayTrace</h1>
+        <button type="button" id="open-settings" class="icon-button" aria-label="Открыть настройки">
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#settings"></use></svg>
+        </button>
+      </header>
+
+      <section id="connection" class="card connection" data-tone="neutral" aria-labelledby="connection-label">
+        <div class="connection-indicator" aria-hidden="true">
+          <svg class="icon"><use id="connection-icon" href="icons/ui.svg#link"></use></svg>
+        </div>
+        <div class="connection-copy">
+          <h2 id="connection-label" class="eyebrow">Соединение</h2>
+          <div class="connection-status" role="status">
+            <strong id="connection-title">Проверяем состояние…</strong>
+            <p id="connection-detail" class="muted">Native Messaging</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card activity" aria-labelledby="activity-label">
+        <h2 id="activity-label" class="eyebrow activity-label">
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#activity"></use></svg>
+          Текущая вкладка
+        </h2>
+        <div class="tab">
+          <div class="tab-icon" aria-hidden="true"><svg class="icon"><use href="icons/ui.svg#globe"></use></svg></div>
+          <div class="tab-copy">
+            <p id="tab-title" class="tab-title">Получение информации…</p>
+            <p id="tab-detail" class="tab-detail muted">Проверяем состояние Chrome</p>
+          </div>
+        </div>
+        <div class="tracking">
+          <span class="muted">Отслеживание</span>
+          <span id="tracking" class="tracking-value" data-tone="neutral" role="status">Проверяем…</span>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button type="button" id="toggle-tracking" class="action primary" disabled>
+          <svg class="icon" aria-hidden="true"><use id="tracking-icon" href="icons/ui.svg#pause"></use></svg>
+          <span id="tracking-action">Приостановить отслеживание</span>
+        </button>
+        <button type="button" id="reconnect" class="action secondary" disabled>
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#refresh"></use></svg>
+          <span id="reconnect-action">Переподключиться</span>
+        </button>
+      </div>
+
+      <footer class="footer">
+        <button type="button" id="open-privacy" class="text-button">
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#shield"></use></svg>
+          Конфиденциальность
+        </button>
+        <span id="footer-version" class="version"></span>
+      </footer>
+    </section>
+
+    <section id="settings" class="screen" aria-labelledby="settings-title" hidden>
+      <header class="header settings-header">
+        <button type="button" id="back" class="icon-button" aria-label="Вернуться к активности">
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#arrow-left"></use></svg>
+        </button>
+        <h2 id="settings-title">Настройки</h2>
+      </header>
+
+      <fieldset class="card appearance">
+        <legend class="eyebrow">Внешний вид</legend>
+        <div class="theme-options">
+          <label>
+            <input type="radio" name="theme" value="system" checked disabled>
+            <span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#system"></use></svg>Система</span>
+          </label>
+          <label>
+            <input type="radio" name="theme" value="light" disabled>
+            <span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#sun"></use></svg>Светлая</span>
+          </label>
+          <label>
+            <input type="radio" name="theme" value="dark" disabled>
+            <span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#moon"></use></svg>Тёмная</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <section class="card privacy" aria-labelledby="privacy-title">
+        <h3 id="privacy-title" class="eyebrow" tabindex="-1">
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#shield"></use></svg>
+          Конфиденциальность
+        </h3>
+        <p>Заголовок и домен активной вкладки передаются локальному хосту DayTrace. Полные URL не передаются. Содержимое страниц и данные инкогнито не собираются.</p>
+        <p>Пауза останавливает чтение вкладок расширением. Системный сборщик DayTrace управляется отдельно.</p>
+      </section>
+
+      <section class="card about" aria-labelledby="about-title">
+        <h3 id="about-title" class="eyebrow">О расширении</h3>
+        <dl>
+          <div><dt>DayTrace</dt><dd id="about-version">—</dd></div>
+          <div><dt>Режим сборки</dt><dd id="build-mode">—</dd></div>
+        </dl>
+        <label id="diagnostics" class="diagnostics" hidden>
+          <input type="checkbox" id="diagnostics-toggle" disabled>
+          <span>Подробные логи во время разработки</span>
+        </label>
+      </section>
+    </section>
+    <p id="feedback" class="feedback" role="alert" hidden></p>
+  </main>
+</body>
+</html>

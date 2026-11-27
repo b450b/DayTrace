@@ -28,6 +28,7 @@ test("service worker wires Chrome activity through hello and current sync into t
     },
     runtime: {
       onInstalled: listener("runtime.onInstalled"), onStartup: listener("runtime.onStartup"),
+      onConnect: listener("runtime.onConnect"), onMessage: listener("runtime.onMessage"),
       getManifest: () => ({ version: "0.1.0" }),
       connectNative(name) {
         assert.equal(name, nativeHostName);
@@ -40,8 +41,7 @@ test("service worker wires Chrome activity through hello and current sync into t
     alarms: {
       async get() {}, async clear(name) { checked.push(name); }, onAlarm: listener("alarms.onAlarm"),
     },
-    storage: { session: { async get() { return {}; } } },
-    action: { onClicked: listener("action.onClicked") },
+    storage: { session: { async get() { return {}; } }, local: { async get() { return {}; } } },
   };
   globalThis.chrome = chrome;
   t.after(() => { delete globalThis.chrome; });

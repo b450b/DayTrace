@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 
-const manifest = readFileSync("public/manifest.json", "utf8");
-JSON.parse(manifest);
+JSON.parse(readFileSync("public/manifest.json", "utf8"));
 const variant = process.argv[2];
 if (variant !== undefined && variant !== "--dev" && variant !== "--prod") {
   throw new Error("Expected --dev or --prod");
@@ -28,7 +27,7 @@ if (compiler.error) throw compiler.error;
 if (compiler.status !== 0) process.exit(compiler.status ?? 1);
 
 const hostMode = hostName === productionHost ? "production" : hostName === developmentHost ? "development" : null;
-writeFileSync(`${outDir}/manifest.json`, manifest);
+cpSync("public", outDir, { recursive: true, filter: path => !path.endsWith(".gitkeep") });
 writeFileSync(`${outDir}/native-host-config.js`,
   `export const nativeHostName = ${JSON.stringify(hostName === "disabled" ? null : hostName)};\n` +
   `export const nativeHostMode = ${JSON.stringify(hostMode)};\n`);
