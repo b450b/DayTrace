@@ -11,9 +11,10 @@ import { decodeFrame, readFrames } from "../framing.mjs";
 
 const origin = `chrome-extension://${"a".repeat(32)}/`;
 const host = fileURLToPath(new URL("../host.mjs", import.meta.url));
-const [hello, sync, started, changed, unfocused] = JSON.parse(
-  readFileSync(new URL("./fixtures/session.json", import.meta.url), "utf8"),
-);
+const fixtureDirectory = new URL("../../../contracts/native-messaging/fixtures/", import.meta.url);
+const { exchanges } = JSON.parse(readFileSync(new URL("session.json", fixtureDirectory), "utf8"));
+const rejected = JSON.parse(readFileSync(new URL("rejected.json", fixtureDirectory), "utf8"));
+const [hello, sync, , started, changed] = exchanges.map(({ request }) => request);
 
 function frame(value) {
   const body = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
@@ -52,16 +53,14 @@ test("real process exchanges framed hello, sync, activity changes and latest sta
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
 
-  for (const message of [hello, sync, started, changed, unfocused]) {
-    const bytes = frame(message);
+  for (const { request, response } of exchanges) {
+    const bytes = frame(request);
     child.stdin.write(bytes.subarray(0, 2));
     child.stdin.write(bytes.subarray(2));
     const next = await output.next();
     assert.equal(next.done, false);
     const { value } = decodeFrame(next.value);
-    assert.deepEqual(value, message.type === "hello"
-      ? { protocolVersion: 1, type: "hello_ack", replyTo: message.messageId, hostVersion: "0.1.0", mode: "development" }
-      : { protocolVersion: 1, type: "ack", replyTo: message.messageId, status: "accepted" });
+    assert.deepEqual(value, response);
     t.diagnostic(JSON.stringify(value));
   }
 
@@ -70,6 +69,12 @@ test("real process exchanges framed hello, sync, activity changes and latest sta
   assert.deepEqual(await done, [0, null]);
   assert.match(stderr, /Process started[\s\S]+Handshake accepted[\s\S]+Connection closed/);
   assert.doesNotMatch(stderr, /Тестовая|example\.com|漢字/);
+});
+
+test("returns the exact contract error for each rejected fixture", async t => {
+  const result = runHost(t, Buffer.concat([frame(hello), ...rejected.map(({ request }) => frame(request))]));
+  assert.equal(result.status, 0);
+  assert.deepEqual((await replies(result.stdout)).slice(1), rejected.map(({ response }) => response));
 });
 
 test("protocol rejects calls before handshake, repeated hello, wrong session, stale sequence and invalid states", async t => {

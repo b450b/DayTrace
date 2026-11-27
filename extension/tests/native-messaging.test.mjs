@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createActivityTracker } from "../dist/activity-tracker.js";
 import { createNativeTransport, RECONNECT_ALARM } from "../dist/native-messaging.js";
@@ -12,6 +13,9 @@ const inactive = { status: "inactive", reason: "browser-unfocused" };
 const unavailable = { status: "unavailable", reason: "unsupported-url" };
 const event = (type = "state_sync", state = active()) => ({ type, state, occurredAtUtc });
 const flush = () => new Promise(setImmediate);
+const { production } = JSON.parse(readFileSync(
+  new URL("../../contracts/native-messaging/fixtures/session.json", import.meta.url), "utf8",
+));
 
 function channel() {
   const listeners = [];
@@ -22,7 +26,7 @@ function channel() {
   };
 }
 
-function setup(t, requestSync, persisted = {}) {
+function setup(t, requestSync, persisted = {}, hostMode = "development") {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   for (const method of ["info", "warn", "debug"]) t.mock.method(console, method, () => {});
   const ports = [];
@@ -46,7 +50,7 @@ function setup(t, requestSync, persisted = {}) {
         disconnect() { this.closed = true; },
         postMessage(message) { this.messages.push(message); },
         reply(type, overrides = {}) {
-          const extra = type === "hello_ack" ? { hostVersion: "0.1.0", mode: "development" } : { status: "accepted" };
+          const extra = type === "hello_ack" ? { hostVersion: "0.1.0", mode: hostMode } : { status: "accepted" };
           this.onMessage.emit({
             protocolVersion: 1, type, replyTo: this.messages.at(-1).messageId, ...extra, ...overrides,
           });
@@ -65,6 +69,7 @@ function setup(t, requestSync, persisted = {}) {
   };
   const options = {
     hostName: "com.example.test",
+    hostMode,
     requestSync: () => requestSync ? requestSync() : transport.publish(event()),
     runtime,
     alarms: {
@@ -464,4 +469,52 @@ test("race: stop supersedes a pending start before async initialization complete
   assert.equal(h.ports.length, 0);
   await h.transport.start();
   assert.equal(h.ports.length, 1);
+});
+
+test("production rejects a development hello before any browser data leaves the worker", async t => {
+  const h = setup(t, undefined, {}, "production");
+  const port = await h.start();
+  port.reply("hello_ack", { mode: "development" });
+  await flush();
+  assert.equal(port.closed, true);
+  assert.deepEqual(port.messages.map(message => message.type), ["hello"]);
+  assert.equal(h.alarm, undefined);
+  assert.match(console.warn.mock.calls[0].arguments[0], /Unexpected native host mode/);
+});
+
+test("production retries an unavailable Desktop at handshake or sync and then sends the latest state", async t => {
+  let current = event();
+  const h = setup(t, () => h.transport.publish(current), {}, "production");
+  const first = await h.start();
+  const reply = (port, response) => port.onMessage.emit({ ...response, replyTo: port.last.messageId });
+  reply(first, production.unavailableAtHello);
+  assert.equal(first.closed, true);
+  assert.equal(first.messages.length, 1);
+  assert.match(console.warn.mock.calls[0].arguments[0], /desktop_unavailable/);
+
+  const second = await h.retry();
+  reply(second, production.helloAck);
+  assert.equal(second.last.eventType, "state_sync");
+  reply(second, production.unavailableAtSync);
+  assert.equal(second.closed, true);
+  assert.equal(console.info.mock.calls.some(call => call.arguments[0] === "[DayTrace] State synchronized"), false);
+
+  current = event("state_sync", active("new.example"));
+  h.transport.publish(event("activity_changed", current.state));
+  const third = await h.retry();
+  reply(third, production.helloAck);
+  assert.equal(third.last.eventType, "state_sync");
+  assert.equal(third.last.domain, "new.example");
+  assert.equal(third.last.sequence, second.last.sequence + 1);
+  third.reply("ack");
+  assert.equal(third.messages.length, 2);
+  assert.equal(console.info.mock.calls.at(-1).arguments[0], "[DayTrace] State synchronized");
+
+  h.transport.publish(event("metadata_updated", current.state));
+  reply(third, production.unavailableAtSync);
+  assert.equal(third.closed, true);
+  const restored = await h.retry();
+  reply(restored, production.helloAck);
+  restored.reply("ack");
+  assert.equal(console.info.mock.calls.at(-1).arguments[0], "[DayTrace] Connection restored");
 });

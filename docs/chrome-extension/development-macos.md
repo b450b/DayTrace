@@ -141,8 +141,16 @@ Node найден в `/opt/homebrew/bin/node`, Python установлен из 
 и новый ACK на синтетической странице. [Команды и ожидаемые результаты](../../tools/native-host-macos/README.md).
 
 `DayTrace.BrowserHost` содержит `.gitkeep`. Core и Storage нацелены на `net8.0`,
-Desktop использует WPF. Запуск C# BrowserHost и Windows-приложения относится к
-следующей интеграции. [Протокол для Windows](integration-contract.md#реализованный-протокол-v1).
+Desktop использует WPF. В фазе №6 обе сборки проверены локально, а handshake,
+ACK и reconnect development-Host повторно проверены в Chrome во временном профиле.
+Production-сборка в отдельном профиле Chrome сообщила об отсутствующем Host
+и запланировала повтор через 120 секунд при доступной development-регистрации.
+`System.Text.Json` на .NET 10 прочитал 8 обменов, 3 production-ответа и корректно
+отклонил 7 отрицательных запросов во временном тесте с типизированными DTO.
+Существующий WPF-проект успешно кросс-собран с `-p:EnableWindowsTargeting=true`
+на Mac. Выполнение Desktop, регистрация Windows и сквозная C#-интеграция
+требуют Windows и отсутствующих компонентов команды. [Протокол](integration-contract.md) ·
+[Проверка на Windows](integration-windows.md).
 
 ### Что обязательно проверять на Windows
 

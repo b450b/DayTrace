@@ -40,9 +40,10 @@ export interface BrowserContext extends Envelope {
 const ERROR_CODES = ["unsupported_version", "invalid_message", "unexpected_message",
   "invalid_json", "invalid_utf8", "invalid_sequence", "desktop_unavailable"] as const;
 export type ErrorCode = typeof ERROR_CODES[number];
+export type HostMode = "development" | "production";
 
 export type HostResponse =
-  | { protocolVersion: number; type: "hello_ack"; replyTo: string; hostVersion: string; mode: "development" | "production" }
+  | { protocolVersion: number; type: "hello_ack"; replyTo: string; hostVersion: string; mode: HostMode }
   | { protocolVersion: number; type: "ack"; replyTo: string; status: "accepted" }
   | { protocolVersion: number; type: "error"; replyTo: string | null; code: ErrorCode; retryable: boolean };
 
@@ -74,6 +75,7 @@ function isVersion(value: unknown): value is string {
 
 function isUtc(value: unknown): boolean {
   if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value)) return false;
+  if (value.startsWith("0000-")) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString() === value;
 }

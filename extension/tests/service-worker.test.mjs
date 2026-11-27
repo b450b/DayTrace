@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nativeHostName } from "../dist/native-host-config.js";
+const build = process.env.DAYTRACE_TEST_BUILD === "production" ? "dist-prod" : "dist";
+const { nativeHostMode, nativeHostName } = await import(`../${build}/native-host-config.js`);
 
 test("service worker wires Chrome activity through hello and current sync into the native port", async t => {
   const events = {};
@@ -46,7 +47,7 @@ test("service worker wires Chrome activity through hello and current sync into t
   t.after(() => { delete globalThis.chrome; });
   for (const method of ["info", "warn", "debug"]) t.mock.method(console, method, () => {});
   const flush = () => new Promise(setImmediate);
-  await import("../dist/service-worker.js");
+  await import(`../${build}/service-worker.js`);
   assert.equal(typeof events["tabs.onActivated"], "function");
   assert.equal(typeof events["alarms.onAlarm"], "function");
   await flush();
@@ -59,7 +60,7 @@ test("service worker wires Chrome activity through hello and current sync into t
   function reply(type, fields) {
     events["port.onMessage"]({ protocolVersion: 1, type, replyTo: messages.at(-1).messageId, ...fields });
   }
-  reply("hello_ack", { mode: "development", hostVersion: "0.1.0" });
+  reply("hello_ack", { mode: nativeHostMode ?? "development", hostVersion: "0.1.0" });
   await flush();
   assert.equal(messages[1].eventType, "state_sync");
   assert.equal(messages[1].domain, "example.com");

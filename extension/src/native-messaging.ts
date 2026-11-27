@@ -1,7 +1,7 @@
 import type { ActivityEvent } from "./activity-tracker.js";
 import {
   PROTOCOL_VERSION, asObject, createBrowserContext, fitsMessage, isBrowserContext, isHello,
-  isProtocolVersion, parseHostResponse, type BrowserContext, type Hello,
+  isProtocolVersion, parseHostResponse, type BrowserContext, type Hello, type HostMode,
 } from "./native-protocol.js";
 
 export const RECONNECT_ALARM = "daytrace-native-reconnect";
@@ -29,6 +29,7 @@ interface Connection {
 
 interface Options {
   hostName: string;
+  hostMode: HostMode | null;
   requestSync: () => void;
   runtime: Pick<typeof chrome.runtime, "connectNative" | "getManifest" | "lastError">;
   alarms: Pick<typeof chrome.alarms, "get" | "create" | "clear">;
@@ -46,7 +47,7 @@ function classifyDisconnect(message: string | undefined): { reason: string; mini
   return { reason: "Native host disconnected" };
 }
 
-export function createNativeTransport({ hostName, requestSync, runtime, alarms, storage }: Options) {
+export function createNativeTransport({ hostName, hostMode, requestSync, runtime, alarms, storage }: Options) {
   const sessionId = crypto.randomUUID();
   let sequence = 0;
   let state: ConnectionState = "disabled";
@@ -169,12 +170,18 @@ export function createNativeTransport({ hostName, requestSync, runtime, alarms, 
     if (response.replyTo !== pending.messageId) return;
     if (response.type === "error") {
       const incompatible = response.code === "unsupported_version";
-      failConnection(current, incompatible ? "Incompatible native protocol version" : `Native host rejected message (${response.code})`,
-        incompatible || !response.retryable);
+      if (incompatible) failConnection(current, "Incompatible native protocol version", true);
+      else if (response.code === "desktop_unavailable") {
+        failConnection(current, "DayTrace desktop unavailable (desktop_unavailable)", !response.retryable);
+      } else failConnection(current, `Native host rejected message (${response.code})`, !response.retryable);
       return;
     }
     if (response.type !== (pending.type === "hello" ? "hello_ack" : "ack")) {
       failConnection(current, "Unexpected native host response");
+      return;
+    }
+    if (response.type === "hello_ack" && hostMode && response.mode !== hostMode) {
+      failConnection(current, `Unexpected native host mode (expected ${hostMode}, received ${response.mode})`, true);
       return;
     }
     current.pending = undefined;

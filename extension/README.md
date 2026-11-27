@@ -1,9 +1,10 @@
 # DayTrace для Chrome
 
 Service Worker на TypeScript и Manifest V3 обновляет контекст активной вкладки по
-событиям Chrome. В фазе №5 расширение передаёт снимки тестовому локальному Host
-на macOS. Подключение к Windows-приложению и расчёт интервалов запланированы.
-[Регистрация и проверка Host](../tools/native-host-macos/README.md).
+событиям Chrome и передаёт снимки тестовому локальному Host на macOS. Фаза №6
+добавляет production-сборку и общие данные контракта. Сквозное подключение к
+Windows-приложению ожидает C# BrowserHost и IPC. [Проверка Host на macOS](../tools/native-host-macos/README.md) ·
+[Подключение на Windows](../docs/chrome-extension/integration-windows.md).
 
 Для разработки нужны Node.js 22 или новее с npm, Git и Google Chrome 120 или новее.
 Версии установленного окружения приведены в документации macOS. Сборка использует
@@ -32,6 +33,8 @@ extension/
     active-tab.test.mjs  # сценарии с подменой Chrome API
     activity-tracker.test.mjs
     browser-events.test.mjs
+    build-config.test.mjs
+    contract-fixtures.test.mjs
     context.test.mjs     # табличные проверки URL и модели
     native-messaging.test.mjs
     native-protocol.test.mjs
@@ -46,6 +49,8 @@ extension/
     native-messaging.js
     native-protocol.js
     service-worker.js
+  dist-prod/             # отдельная production-сборка, исключена из Git
+contracts/native-messaging/ # общие fixtures и Windows-шаблон
 tools/native-host-macos/ # рядом с extension/, тестовый Host и установка
 ```
 
@@ -227,11 +232,20 @@ worker. `storage.session` содержит только счётчик и пар
 События преобразуются в `browser.context` v1 и сохраняют `occurredAtUtc`.
 Промежуточные состояния во время обрыва могут теряться. [Контракт v1](../docs/chrome-extension/integration-contract.md#реализованный-протокол-v1).
 
-Обычная сборка выбирает `com.daytrace.browser_host.dev` из манифеста-шаблона Host.
-Для временного отключения транспорта выполните `DAYTRACE_NATIVE_HOST=disabled npm run build`
-и обновите расширение. Для будущей Windows-сборки можно явно задать
-`DAYTRACE_NATIVE_HOST=com.daytrace.browser_host` после согласования production-имени.
-Точная регистрация, сценарии reconnect и удаление описаны в [руководстве Host](../tools/native-host-macos/README.md).
+| Команда | Каталог для Chrome | Native Host |
+|---|---|---|
+| `npm run build:dev` | `extension/dist/` | `com.daytrace.browser_host.dev` |
+| `npm run build:prod` | `extension/dist-prod/` | `com.daytrace.browser_host` |
+
+`npm run build` и `npm run dev` по умолчанию сохраняют development-путь.
+Они также сохраняют прежний параметр `DAYTRACE_NATIVE_HOST`. Например,
+`DAYTRACE_NATIVE_HOST=disabled npm run build` временно отключает транспорт
+после обновления расширения. Обе явные сборки выбирают режим и имя из своих
+шаблонов, независимо от этого параметра. При несовпадении `hello_ack.mode`
+передача снимков блокируется. Production использует только production Host.
+Chrome может назначить разный ID двум каталогам. Для обычной работы используйте
+одну сборку в профиле. [Проверка Host на macOS](../tools/native-host-macos/README.md) ·
+[Реестр Windows и проверка Desktop](../docs/chrome-extension/integration-windows.md).
 
 ## Типичные ошибки
 

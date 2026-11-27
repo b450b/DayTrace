@@ -1,0 +1,160 @@
+[
+  {
+    "name": "unsupported-version",
+    "request": {
+      "protocolVersion": 2,
+      "type": "hello",
+      "messageId": "a0000000-0000-4000-8000-000000000001",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "extensionVersion": "0.1.0"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": "a0000000-0000-4000-8000-000000000001",
+      "code": "unsupported_version",
+      "retryable": false
+    }
+  },
+  {
+    "name": "missing-message-id",
+    "request": {
+      "protocolVersion": 1,
+      "type": "hello",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "extensionVersion": "0.1.0"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": null,
+      "code": "invalid_message",
+      "retryable": false
+    }
+  },
+  {
+    "name": "invalid-utc",
+    "request": {
+      "protocolVersion": 1,
+      "type": "browser.context",
+      "messageId": "a0000000-0000-4000-8000-000000000002",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "sequence": 1,
+      "eventType": "state_sync",
+      "occurredAtUtc": "2026-02-30T06:00:00.000Z",
+      "browserState": "focused",
+      "tabId": 42,
+      "windowId": 7,
+      "title": "Тестовая страница 😀 漢字",
+      "domain": "example.com",
+      "continuity": "resync"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": "a0000000-0000-4000-8000-000000000002",
+      "code": "invalid_message",
+      "retryable": false
+    }
+  },
+  {
+    "name": "unknown-event",
+    "request": {
+      "protocolVersion": 1,
+      "type": "browser.context",
+      "messageId": "a0000000-0000-4000-8000-000000000002",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "sequence": 1,
+      "eventType": "unrecognized",
+      "occurredAtUtc": "2026-11-27T06:00:00.000Z",
+      "browserState": "focused",
+      "tabId": 42,
+      "windowId": 7,
+      "title": "Тестовая страница 😀 漢字",
+      "domain": "example.com",
+      "continuity": "resync"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": "a0000000-0000-4000-8000-000000000002",
+      "code": "invalid_message",
+      "retryable": false
+    }
+  },
+  {
+    "name": "invalid-state",
+    "request": {
+      "protocolVersion": 1,
+      "type": "browser.context",
+      "messageId": "a0000000-0000-4000-8000-000000000002",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "sequence": 1,
+      "eventType": "state_sync",
+      "occurredAtUtc": "2026-11-27T06:00:00.000Z",
+      "browserState": "unfocused",
+      "tabId": 42,
+      "windowId": 7,
+      "title": "Тестовая страница 😀 漢字",
+      "domain": "example.com",
+      "continuity": "resync"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": "a0000000-0000-4000-8000-000000000002",
+      "code": "invalid_message",
+      "retryable": false
+    }
+  },
+  {
+    "name": "wrong-type",
+    "request": {
+      "protocolVersion": 1,
+      "type": "browser.context",
+      "messageId": "a0000000-0000-4000-8000-000000000002",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "sequence": 1,
+      "eventType": "state_sync",
+      "occurredAtUtc": "2026-11-27T06:00:00.000Z",
+      "browserState": "focused",
+      "tabId": "42",
+      "windowId": 7,
+      "title": "Тестовая страница 😀 漢字",
+      "domain": "example.com",
+      "continuity": "resync"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": "a0000000-0000-4000-8000-000000000002",
+      "code": "invalid_message",
+      "retryable": false
+    }
+  },
+  {
+    "name": "year-zero-outside-dotnet-range",
+    "request": {
+      "protocolVersion": 1,
+      "type": "browser.context",
+      "messageId": "a0000000-0000-4000-8000-000000000002",
+      "sessionId": "b0000000-0000-4000-8000-000000000001",
+      "sequence": 1,
+      "eventType": "state_sync",
+      "occurredAtUtc": "0000-01-01T06:00:00.000Z",
+      "browserState": "focused",
+      "tabId": 42,
+      "windowId": 7,
+      "title": "Тестовая страница 😀 漢字",
+      "domain": "example.com",
+      "continuity": "resync"
+    },
+    "response": {
+      "protocolVersion": 1,
+      "type": "error",
+      "replyTo": "a0000000-0000-4000-8000-000000000002",
+      "code": "invalid_message",
+      "retryable": false
+    }
+  }
+]

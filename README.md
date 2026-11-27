@@ -76,6 +76,7 @@ tests/
 - Git для скачивания репозитория либо скачать его ZIP с GitHub и распаковать.
 
 Каркас расширения собирается отдельно с помощью Node.js и npm. Для локальной проверки в Chrome следуйте [инструкции по сборке и загрузке](extension/README.md).
+Фаза №6 добавляет подготовленную production-сборку и общий набор сообщений для будущего C# BrowserHost. [Контракт и данные проверки](contracts/native-messaging/README.md) · [Интеграция на Windows](docs/chrome-extension/integration-windows.md).
 
 ### Как запустить текущий каркас
 

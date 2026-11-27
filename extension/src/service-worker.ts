@@ -1,7 +1,7 @@
 import { getActiveTabInfo } from "./active-tab.js";
 import { createActivityTracker, type ActivityEvent } from "./activity-tracker.js";
 import { registerBrowserEvents } from "./browser-events.js";
-import { nativeHostName } from "./native-host-config.js";
+import { nativeHostMode, nativeHostName } from "./native-host-config.js";
 import { createNativeTransport, RECONNECT_ALARM } from "./native-messaging.js";
 
 let verbose = false;
@@ -18,6 +18,7 @@ function publishActivityEvent(event: ActivityEvent): void {
 const tracker = createActivityTracker(getActiveTabInfo, publishActivityEvent);
 const transport = nativeHostName === null ? undefined : createNativeTransport({
   hostName: nativeHostName,
+  hostMode: nativeHostMode,
   requestSync: tracker.sync,
   runtime: chrome.runtime,
   alarms: chrome.alarms,
