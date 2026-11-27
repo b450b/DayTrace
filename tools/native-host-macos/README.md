@@ -84,14 +84,14 @@ node --test tools/native-host-macos/tests/*.test.mjs
    checkout и выполните установку из нового.
 
 4. Проверьте манифест и launcher. В `allowed_origins` должна быть одна строка с
-   тем же ID и завершающим `/`. `plutil` извлекает абсолютный путь для проверки
+   тем же ID и завершающим `/`. Node.js читает JSON и извлекает путь для проверки
    прав выполнения.
 
    ```sh
    daytrace_registration="${DAYTRACE_CHROME_USER_DATA_DIR:-$HOME/Library/Application Support/Google/Chrome}/NativeMessagingHosts"
    daytrace_manifest="$daytrace_registration/com.daytrace.browser_host.dev.json"
    /bin/cat "$daytrace_manifest"
-   daytrace_launcher="$(/usr/bin/plutil -extract path raw -o - "$daytrace_manifest")"
+   daytrace_launcher="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).path' "$daytrace_manifest")"
    /bin/ls -l "$daytrace_launcher"
    test -x "$daytrace_launcher"
    ```
