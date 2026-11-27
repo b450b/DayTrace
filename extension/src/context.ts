@@ -6,21 +6,23 @@ export interface TabInfo {
   occurredAtUtc: string;
 }
 
-type UnavailableReason =
+export type UnavailableReason =
   | "no-focused-window"
+  | "no-browser-window"
   | "unsupported-window"
   | "missing-window-id"
   | "no-active-tab"
   | "missing-tab-id"
   | "tab-changed"
   | "missing-url"
+  | "navigation-pending"
   | "unsupported-url"
   | "incognito"
   | "api-error";
 
 type Unavailable = { status: "unavailable"; reason: UnavailableReason };
 
-export type ActiveTabResult = { status: "available"; tab: TabInfo } | Unavailable;
+export type ActiveTabResult = { status: "available"; tab: TabInfo; titlePending?: true } | Unavailable;
 
 export function unavailable(reason: UnavailableReason): Unavailable {
   return { status: "unavailable", reason };

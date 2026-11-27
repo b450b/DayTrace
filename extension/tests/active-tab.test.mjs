@@ -10,11 +10,12 @@ const tab = {
 
 function mockApi({
   getLastFocused = async () => window,
+  getAll = async () => [window],
   getWindow = async () => window,
   query = async () => [tab],
   getTab = async () => tab,
 } = {}) {
-  return { windows: { getLastFocused, get: getWindow }, tabs: { query, get: getTab } };
+  return { windows: { getLastFocused, get: getWindow, getAll }, tabs: { query, get: getTab } };
 }
 
 test("queries the focused window and uses freshly read metadata", async (t) => {
@@ -95,4 +96,27 @@ test("each call reads the current tab without retaining previous metadata", asyn
   assert.equal(first.tab.tabId, 15);
   assert.equal(second.tab.tabId, 16);
   assert.equal(second.tab.domain, "example.net");
+});
+
+test("a committed domain change does not expose the old title while loading", async () => {
+  const getTab = async () => ({ ...tab, status: "loading", url: "https://example.net/" });
+  const result = await getActiveTabInfo(mockApi({ getTab }));
+  assert.equal(result.status, "available");
+  assert.equal(result.titlePending, true);
+  assert.equal(result.tab.domain, "example.net");
+  assert.equal(result.tab.title, null);
+});
+
+test("an uncommitted cross-domain navigation invalidates the old context", async () => {
+  const getTab = async () => ({ ...tab, status: "loading", pendingUrl: "https://example.net/" });
+  assert.deepEqual(await getActiveTabInfo(mockApi({ getTab })),
+    { status: "unavailable", reason: "navigation-pending" });
+});
+
+test("distinguishes no remaining windows from a rejected query with windows present", async () => {
+  const getLastFocused = async () => { throw new Error("No last focused window"); };
+  assert.deepEqual(await getActiveTabInfo(mockApi({ getLastFocused, getAll: async () => [] })),
+    { status: "unavailable", reason: "no-browser-window" });
+  assert.deepEqual(await getActiveTabInfo(mockApi({ getLastFocused })),
+    { status: "unavailable", reason: "api-error" });
 });

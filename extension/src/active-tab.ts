@@ -1,7 +1,7 @@
-import { isChromeId, normalizeTab, unavailable, type ActiveTabResult } from "./context.js";
+import { extractDomain, isChromeId, normalizeTab, unavailable, type ActiveTabResult } from "./context.js";
 
 type TabApi = {
-  windows: Pick<typeof chrome.windows, "getLastFocused" | "get">;
+  windows: Pick<typeof chrome.windows, "getLastFocused" | "get" | "getAll">;
   tabs: Pick<typeof chrome.tabs, "query" | "get">;
 };
 
@@ -14,7 +14,11 @@ function checkWindow(window: chrome.windows.Window | undefined) {
 
 export async function getActiveTabInfo(api: TabApi = chrome): Promise<ActiveTabResult> {
   try {
-    const window = await api.windows.getLastFocused();
+    const window = await api.windows.getLastFocused().catch(async (error: unknown) => {
+      if ((await api.windows.getAll()).length === 0) return null;
+      throw error;
+    });
+    if (window === null) return unavailable("no-browser-window");
     const windowIssue = checkWindow(window);
     if (windowIssue) return windowIssue;
     const windowId = window.id;
@@ -27,7 +31,6 @@ export async function getActiveTabInfo(api: TabApi = chrome): Promise<ActiveTabR
     if (!isChromeId(tab.windowId)) return unavailable("missing-window-id");
     if (tab.windowId !== windowId) return unavailable("tab-changed");
 
-    // shortcut: Chrome reads are separate; reconcile later changes with phase 4 events.
     const currentTab = await api.tabs.get(tab.id);
     const observedAt = new Date();
     const currentWindow = await api.windows.get(windowId);
@@ -37,7 +40,15 @@ export async function getActiveTabInfo(api: TabApi = chrome): Promise<ActiveTabR
     if (!currentTab.active || currentTab.id !== tab.id || currentTab.windowId !== windowId) {
       return unavailable("tab-changed");
     }
-    return normalizeTab(currentTab, observedAt);
+    if (currentTab.incognito) return unavailable("incognito");
+    if (currentTab.pendingUrl && extractDomain(currentTab.pendingUrl) !== extractDomain(currentTab.url)) {
+      return unavailable("navigation-pending");
+    }
+    const result = normalizeTab(currentTab, observedAt);
+    if (result.status === "available" && currentTab.status === "loading") {
+      return { status: "available", tab: { ...result.tab, title: null }, titlePending: true };
+    }
+    return result;
   } catch {
     return unavailable("api-error");
   }
