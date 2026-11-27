@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "DayTrace",
+  "version": "0.1.0",
+  "description": "Browser activity tracking extension for DayTrace.",
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  }
+}
