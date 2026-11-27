@@ -9,7 +9,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node --watch-preserve-output --watch-path=src --watch-path=public --watch-path=tsconfig.json --watch-path=scripts scripts/build.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test"
   },
   "devDependencies": {
     "@types/chrome": "0.3.8",

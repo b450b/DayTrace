@@ -100,9 +100,12 @@ Storage хранит уже принятые Core данные. Все собы�
 
 В фазе №2 добавлены `extension/src/service-worker.ts` с диагностическими
 подписками, `extension/public/manifest.json` и локальная конфигурация npm и `tsc`.
-Для следующих фаз остаются получение снимка, `src/context.ts` для нормализации,
-`src/protocol.ts` для типов обмена и `src/native-messaging.ts` для транспорта.
-Тесты чистой логики можно добавить в `extension/tests/` вместе с этой логикой.
+В фазе №3 `src/active-tab.ts` получает разовый снимок, а `src/context.ts`
+нормализует данные и определяет `TabInfo`. Тесты лежат в `extension/tests/`.
+Внутренний `TabInfo` использует `occurredAtUtc` из черновика. Для успешного
+снимка ему нужен HTTP(S) hostname. Отсутствие контекста представлено отдельным
+результатом `unavailable`. Это не меняет допустимые состояния и nullable-поля
+будущего протокола v1. Типы обмена и транспорт остаются задачей следующих фаз.
 Актуальное дерево и команды находятся в [README расширения](../../extension/README.md).
 
 ## Chrome API: анализ, без обработчиков
@@ -122,8 +125,8 @@ Storage хранит уже принятые Core данные. Все собы�
 но для метаданных без content scripts достаточно `tabs`; `<all_urls>` не запрашивать.
 См. [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
 и [разрешения tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions).
-Предлагаемый итог для будущего транспорта: `tabs`, `storage`, `nativeMessaging`;
-в фазе №2 без транспорта `nativeMessaging` пока не нужен.
+В фазе №3 добавлен только `tabs`. Разрешения `storage` и `nativeMessaging`
+относятся к будущему хранению состояния и транспорту.
 `history`, `cookies`, `scripting`, `webRequest` и доступ к содержимому страниц не нужны.
 
 ### Фокус и несколько окон: правила будущей реализации
@@ -181,12 +184,13 @@ URL нужен временно для разбора стандартным `UR
 URL, path, query, fragment, credentials или favicon. Для `http/https` передавать
 `URL.hostname` в нижнем регистре: поддомен сохраняется, порт не включается.
 Это hostname, а не eTLD+1; отдельная библиотека Public Suffix сейчас не нужна.
-Некорректная строка, отсутствующий URL, `file:`, `chrome:`, `chrome-extension:`,
-`about:`, `data:` дают `domain: null`, `title: null`, без чтения содержимого.
+Для будущего протокола некорректная строка, отсутствующий URL и служебные схемы
+дают `domain: null`, `title: null`. Внутренняя операция фазы №3 в этих случаях
+возвращает `unavailable` без метаданных.
 Для IPv4/IPv6/IDN фиксировать поведение стандартного URL тестами, не парсить вручную.
 
-Инкогнито исключать из обработки явно даже при ручном включении пользователем;
-предлагается будущий `incognito: not_allowed` в manifest:
+В фазе №3 включено `incognito: not_allowed` в manifest и проверяются флаги окна
+и вкладки:
 [официальные режимы incognito](https://developer.chrome.com/docs/extensions/reference/manifest/incognito).
 Не собирать историю, cookies, ввод, формы, пароли или текст страницы.
 Заголовок сам по себе может содержать личную информацию: ограничение длины

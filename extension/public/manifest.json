@@ -3,6 +3,11 @@
   "name": "DayTrace",
   "version": "0.1.0",
   "description": "Browser activity tracking extension for DayTrace.",
+  "permissions": ["tabs"],
+  "incognito": "not_allowed",
+  "action": {
+    "default_title": "DayTrace"
+  },
   "background": {
     "service_worker": "service-worker.js",
     "type": "module"
