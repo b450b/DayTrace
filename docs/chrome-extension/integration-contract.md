@@ -1,207 +1,10 @@
-# Архитектура и протокол DayTrace для Chrome
+# Интеграционный контракт DayTrace для Chrome
 
-Фаза №5 реализовала протокол v1 между Chrome и тестовым Host на macOS. Фаза №6
-проверяет этот контракт, готовит production-сборку и уточняет требования к C#.
-Разделы про BrowserHost, Desktop и Windows описывают предложенную интеграцию. Ниже сохранён
-снимок аудита фазы №1 от 2026-11-27 на базе `adbee87`.
-[Разработка и проверки на macOS](development-macos.md).
-
-## Снимок репозитория на момент фазы №1
-
-Пути в таблице отсчитываются от корня репозитория.
-
-| Компонент и подтверждение | Реализовано | Запланировано, но отсутствует |
-|---|---|---|
-| `README.md` | Описание каркаса и целей | Сбор активности, история, idle/lock/pause, исключения и AI |
-| `src/DayTrace.Desktop/DayTrace.Desktop.csproj` | WPF `WinExe`, `net8.0-windows`; ссылки на Core, Windows, Storage | Соединение работающих подсистем |
-| `src/DayTrace.Desktop/MainWindow.xaml` и `.xaml.cs`, `App.xaml` и `.xaml.cs` | Статическое окно «История дня», запуск окна | Управление историей и настройками |
-| `src/DayTrace.Core/DayTrace.Core.csproj`, `ActivityInterval.cs` | Библиотека `net8.0`, record с `StartUtc`, `EndUtc`, `ProcessName`, `WindowTitle`, `TabTitle` | Сервисы интервалов, дедупликация, DTO браузера, правила фокуса |
-| `src/DayTrace.Windows/DayTrace.Windows.csproj` | Проект `net8.0-windows`, ссылка на Core | Windows API, сборщик активного процесса/окна, idle и lock |
-| `src/DayTrace.Storage/DayTrace.Storage.csproj`, `schema.sql` | Библиотека `net8.0`, ссылка на Core; SQL-таблица `activity_interval` и индекс | Драйвер SQLite, подключение, запись и чтение БД |
-| `src/DayTrace.BrowserHost/.gitkeep` | Только каталог | `.csproj`, executable, Native Messaging, IPC |
-| `extension/README.md`, `extension/src/.gitkeep`, `extension/public/.gitkeep` | Места для будущих исходников и ресурсов | manifest, TypeScript, Chrome API, сборка и зависимости |
-| `scripts/.gitkeep`, `docs/design/.gitkeep` | Только каталоги | Регистрация host и макеты |
-| `tests/fixtures/demo.csv` | Вымышленные интервалы в CSV | Test runner, автоматический импорт и тестовые проекты |
-| `.github/workflows/build.yml` | Windows build Desktop, SDK `8.0.x` | Проверки TS и интеграции |
-| `.gitignore` | Исключает `bin/`, `obj/`, `node_modules/`, `dist/`, БД и `.env` | Дополнения для этой фазы не требуются |
-
-Не найдены `.sln`/`.slnx`, `global.json`, общие настройки SDK, NuGet-пакеты,
-`package.json`, lock-файлы, tsconfig, `manifest.json`, браузерные DTO и IPC.
-Нет кода создания интервалов или обработки потери фокуса; защиту от двойного
-учёта ещё предстоит реализовать. Схема SQLite существует, но работающего хранения нет.
-
-Фактическое дерево после подготовки (пустые каталоги сохранены через `.gitkeep`):
-
-```text
-README.md
-.gitignore
-.github/workflows/build.yml              # Windows CI, не менять в фазе №1
-extension/                              # зона Chrome Extension
-  README.md
-  src/.gitkeep
-  public/.gitkeep
-docs/
-  design/.gitkeep                        # не относится к расширению
-  chrome-extension/
-    development-macos.md
-    integration-contract.md
-src/
-  DayTrace.Core/
-    DayTrace.Core.csproj
-    ActivityInterval.cs                  # существующая модель, не DTO браузера
-  DayTrace.Windows/DayTrace.Windows.csproj
-  DayTrace.Storage/
-    DayTrace.Storage.csproj
-    schema.sql
-  DayTrace.Desktop/
-    DayTrace.Desktop.csproj
-    App.xaml
-    App.xaml.cs
-    MainWindow.xaml
-    MainWindow.xaml.cs
-    Views/.gitkeep
-    ViewModels/.gitkeep
-  DayTrace.BrowserHost/.gitkeep           # будущая зона интеграции
-scripts/.gitkeep                         # будущая регистрация host
-tests/fixtures/
-  .gitkeep
-  demo.csv
-```
-
-В фазе №1 меняются только документация и ссылки из `extension/README.md`.
-Desktop, Windows, Core, Storage, fixtures и CI не трогаем.
-Будущие изменения общих DTO, Core, BrowserHost и регистрации согласуются с командой.
-
-## Предлагаемое разделение ответственности
-
-```text
-Chrome Extension (TypeScript, MV3)
-  -> Native Messaging (stdin/stdout)
-  -> DayTrace.BrowserHost (будущий отдельный процесс)
-  -> локальный IPC к работающему Desktop
-  -> DayTrace.Core (единственный владелец интервалов)
-  -> DayTrace.Storage (будущая запись SQLite)
-
-DayTrace.Windows (будущий системный сборщик) -> DayTrace.Core
-DayTrace.Desktop (WPF) -> соединение компонентов и UI
-```
-
-Это соответствует намерению из корневого README, но стрелки пока не реализованы.
-Ссылки на Core из другого процесса недостаточно: загруженная в BrowserHost библиотека
-не разделяет состояние Core в Desktop. Для Windows предлагается локальный Named Pipe
-с доступом текущего пользователя; конкретный IPC ещё нужно согласовать и реализовать.
-Host не должен создавать отдельную систему учёта времени или писать интервалы напрямую.
-
-Расширение наблюдает только браузер, нормализует метаданные и отправляет состояние.
-Host проверяет framing, версию, поля, размеры, origin и передаёт сообщение Desktop;
-не запускает WPF автоматически при каждом подключении. Core объединяет браузерный
-контекст с системной активностью, pause/idle/lock, начинает и завершает интервалы.
-Storage хранит уже принятые Core данные. Все события остаются локальными.
-
-## Структура TypeScript
-
-В фазе №2 добавлены `extension/src/service-worker.ts` с диагностическими
-подписками, `extension/public/manifest.json` и локальная конфигурация npm и `tsc`.
-В фазе №3 `src/active-tab.ts` получает разовый снимок, а `src/context.ts`
-нормализует данные и определяет `TabInfo`. Тесты лежат в `extension/tests/`.
-Внутренний `TabInfo` использует `occurredAtUtc` из черновика. Для успешного
-снимка ему нужен HTTP(S) hostname. Отсутствие контекста представлено отдельным
-результатом `unavailable`. Параметры v1 определены ниже в разделе протокола.
-
-В фазе №4 `src/browser-events.ts` передаёт сигналы вкладок и окон в
-`src/activity-tracker.ts`. Трекер публикует `ActivityEvent` со свежим состоянием.
-В фазе №5 `src/service-worker.ts` передаёт эти события транспорту. Транспорт
-вызывает `tracker.sync()` после рукопожатия. Трекер перечитывает Chrome, применяет
-проверку ревизий и публикует `state_sync`. Протокол преобразует внутренние события
-в полные снимки `browser.context`. [Дерево исходников](../../extension/README.md).
-
-## Chrome API
-
-Все перечисленные API доступны из Manifest V3 Service Worker.
-Ссылки ведут на официальную документацию. Список реализованных подписок фазы №4
-и аргументы событий описаны в [README расширения](../../extension/README.md#снимок-и-события-chrome).
-
-| API | Назначение, события и ограничения | Permissions |
-|---|---|---|
-| [`chrome.tabs`](https://developer.chrome.com/docs/extensions/reference/api/tabs) | `query/get` — текущая вкладка; `onActivated` — смена активной вкладки в окне, URL может ещё отсутствовать; `onUpdated` — изменения `url/title`; `onRemoved` — закрытие, включая `isWindowClosing`. Активация в фоне не доказывает фокус Chrome. | Сами подписки не требуют `tabs`; для автоматического доступа к метаданным произвольных вкладок выбрать `tabs`. |
-| [`chrome.windows`](https://developer.chrome.com/docs/extensions/reference/api/windows) | `onFocusChanged` сообщает ID окна либо `WINDOW_ID_NONE`; `onRemoved` — закрытие; `onCreated` — новое окно. `getAll/get` позволяют сверить `focused`, `type`, `state`. В worker «current window» может означать последнее активное, а не сфокусированное окно. | Отдельного permission `windows` нет; метаданные вложенных tabs требуют соответствующего доступа. |
-| [`chrome.runtime`](https://developer.chrome.com/docs/extensions/reference/api/runtime) | `onStartup` относится к запуску профиля, не каждому пробуждению worker; `onInstalled` нужен для установки/обновления. `connectNative` возвращает Port с `onMessage/onDisconnect`. Проверять Promise rejection или `runtime.lastError` в callback. | Для Native Messaging — `nativeMessaging`, для обычных lifecycle-событий отдельного разрешения нет. |
-| [`chrome.storage`](https://developer.chrome.com/docs/extensions/reference/api/storage) | `session` хранит параметры восстановления между запусками worker. `session` очищается при перезапуске браузера, reload/update/disable расширения. `onChanged` доступен, но отдельная подписка пока не нужна. Операции асинхронны, есть квоты; `localStorage` в worker отсутствует. | `storage`; `unlimitedStorage` не требуется. Не использовать `sync` для активности. |
-
-`activeTab` даёт временный доступ после действия пользователя и не подходит для
-автоматического наблюдения. Host permissions дают доступ к соответствующим сайтам,
-но для метаданных без content scripts достаточно `tabs`; `<all_urls>` не запрашивать.
-См. [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
-и [разрешения tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions).
-Фаза №5 добавляет `nativeMessaging` для Port, `alarms` для восстановления
-и `storage` для сохранения служебного backoff между запусками worker.
-`history`, `cookies`, `scripting`, `webRequest` и доступ к содержимому страниц не нужны.
-
-### Фокус и несколько окон
-
-Не пытаться определить имя активного приложения ОС из Chrome API. `WINDOW_ID_NONE`
-означает отсутствие фокуса окон Chrome; это не API системного foreground-процесса.
-Основной источник системного фокуса — будущий `DayTrace.Windows`.
-См. [onFocusChanged](https://developer.chrome.com/docs/extensions/reference/api/windows#event-onFocusChanged).
-
-Правила фазы №4:
-
-- Смена вкладки: заново получить снимок только сфокусированного допустимого окна;
-  события фоновых вкладок не переключают текущую активность.
-- Смена окна Chrome: перечитать активную вкладку нового окна, даже если `onActivated`
-  не приходил. Не использовать один лишь запрос `active: true` по всем окнам.
-- Потеря фокуса: опубликовать внутреннее неактивное состояние без старых title/domain.
-- Сворачивание: проверять фокус и `state`; минимизированное окно не считается активным.
-- Новое окно: дождаться доступных ID и контекста, повторно сверить фокус.
-- Закрытие вкладки/окна: перечитать состояние; каскад `onRemoved` не должен создавать
-  несколько завершений одного интервала. Не обращаться к уже удалённой вкладке.
-- Нет окна или фокуса: `inactive`. Неподходящее окно, приватная вкладка и
-  недоступные метаданные: `unavailable`. Ошибка API: `unknown`.
-- `onAttached/onDetached` и `onReplaced` запускают новое чтение без отдельных
-  событий протокола.
-- Асинхронные ответы проверяются по ревизии. Два чтения могут идти параллельно,
-  а вместо очереди копится лишь сигнал перечитать последнее состояние.
-- Отсутствие URL/title, служебные страницы и закрытие между `query` и `get` — ожидаемые
-  ситуации; не завершать worker необработанным исключением.
-- Переключения macOS Spaces, полноэкранные окна и Linux-переходы с промежуточным
-  `WINDOW_ID_NONE` требуют реальных проверок, а не предположения о порядке событий.
-
-### Жизненный цикл MV3
-
-Обычно worker останавливается после 30 секунд бездействия; глобальные переменные
-теряются. `onStartup` не заменяет восстановление при каждом запуске worker.
-Native port, открытый через `connectNative`, удерживает worker начиная с Chrome 105,
-но при обрыве эта опора исчезает. Не строить корректность на вечной жизни процесса
-или `setInterval`. См. [lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle).
-
-Состояние вкладки и флаг подробной диагностики живут в памяти worker.
-Подписки регистрируются синхронно. При запуске worker трекер читает Chrome заново.
-Транспорт проверяет alarm и служебный backoff в `storage.session`. Сам Port,
-снимки и очередь событий в хранилище Chrome не попадают. Нижний порог Chrome 120
-поддерживает базовую задержку alarm 30 секунд. Alarm может запаздывать и выполняется
-после пробуждения устройства. [События Service Worker](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/events) ·
-[Alarms API](https://developer.chrome.com/docs/extensions/reference/api/alarms).
-
-## Конфиденциальность и нормализация
-
-Собираем только контекст активной вкладки, технические ID и время наблюдения.
-URL нужен временно для разбора стандартным `URL`; не сохранять и не передавать полный
-URL, path, query, fragment, credentials или favicon. Для `http/https` передавать
-`URL.hostname` в нижнем регистре: поддомен сохраняется, порт не включается.
-Это hostname, а не eTLD+1; отдельная библиотека Public Suffix сейчас не нужна.
-Некорректная строка, отсутствующий URL и служебные схемы
-дают `domain: null`, `title: null` в сообщениях протокола. Внутренняя операция фазы №3 в этих случаях
-возвращает `unavailable` без метаданных. В фазе №4 контроллер оборачивает этот
-результат во внутреннее событие и очищает текущий контекст.
-Для IPv4/IPv6/IDN фиксировать поведение стандартного URL тестами, не парсить вручную.
-
-В фазе №3 включено `incognito: not_allowed` в manifest и проверяются флаги окна
-и вкладки:
-[официальные режимы incognito](https://developer.chrome.com/docs/extensions/reference/manifest/incognito).
-Не собирать историю, cookies, ввод, формы, пароли или текст страницы.
-Заголовок сам по себе может содержать личную информацию: ограничение длины
-не делает его обезличенным. Согласовать исключения сайтов и политику заголовков.
-Логи транспорта содержат коды ошибок и ID, без title/domain и исходного URL.
+Протокол v1 проверен с тестовым Node.js Host на macOS. Production-сборка
+использует тот же wire-формат и ожидает C# BrowserHost. IPC с Desktop,
+семантика подтверждения Desktop и системный учёт требуют согласования
+командой и сквозной проверки на Windows.
+[Архитектура](architecture.md) · [Интеграция Windows](integration-windows.md)
 
 ## Реализованный протокол v1
 
@@ -222,7 +25,8 @@ URL, path, query, fragment, credentials или favicon. Для `http/https` пе
 | `ack` | Host → Chrome | `replyTo` равен ID снимка, `status` равен `accepted` |
 | `error` | Host → Chrome | `replyTo` равен ID исходного сообщения или `null`, `code`, `retryable` |
 
-Общий `protocolVersion` содержит целое `1`. Поля перечислены исчерпывающе.
+Общий `protocolVersion` содержит целое `1`. Дополнительные поля отклоняются. Все перечисленные поля обязательны,
+включая поля с допустимым JSON-значением null.
 Версии программ содержат от одного до четырёх числовых компонентов через точку
 и занимают до 32 ASCII-символов. Несовпадение версии в ответе на ожидаемое
 сообщение или коррелированный `unsupported_version` блокируют отправку.
@@ -247,10 +51,38 @@ URL, path, query, fragment, credentials или favicon. Для `http/https` пе
 | `activity_stopped` | `unfocused` |
 | `state_unavailable` | `unavailable` |
 
-Полный пример с кириллицей и ответами на него можно воспроизвести через
-[синтетическую сессию](../../contracts/native-messaging/fixtures/session.json)
-и [тест процесса](../../tools/native-host-macos/tests/host.test.mjs).
-Снимок в этой сессии выглядит так.
+В `browser.context` передаются только перечисленные поля. Приёмник использует
+hostname и заголовок как локальный контекст вкладки. Полный URL, учётные
+данные, содержимое страницы и история отсутствуют. Снимки `unfocused`
+и `unavailable` содержат `null` во всех четырёх полях вкладки.
+
+### Примеры сообщений
+
+**Запрос hello**
+
+```json
+{
+  "protocolVersion": 1,
+  "type": "hello",
+  "messageId": "a0000000-0000-4000-8000-000000000001",
+  "sessionId": "b0000000-0000-4000-8000-000000000001",
+  "extensionVersion": "0.1.0"
+}
+```
+
+**Ответ hello_ack**
+
+```json
+{
+  "protocolVersion": 1,
+  "type": "hello_ack",
+  "replyTo": "a0000000-0000-4000-8000-000000000001",
+  "hostVersion": "0.1.0",
+  "mode": "development"
+}
+```
+
+**Снимок browser.context**
 
 ```json
 {
@@ -270,13 +102,42 @@ URL, path, query, fragment, credentials или favicon. Для `http/https` пе
 }
 ```
 
+**Ответ ack**
+
+```json
+{
+  "protocolVersion": 1,
+  "type": "ack",
+  "replyTo": "a0000000-0000-4000-8000-000000000002",
+  "status": "accepted"
+}
+```
+
+**Ответ error**
+
+```json
+{
+  "protocolVersion": 1,
+  "type": "error",
+  "replyTo": "a0000000-0000-4000-8000-000000000001",
+  "code": "unsupported_version",
+  "retryable": false
+}
+```
+
+[Полная синтетическая сессия](../../contracts/native-messaging/fixtures/session.json) ·
+[Отрицательные примеры](../../contracts/native-messaging/fixtures/rejected.json) ·
+[Тест реального дочернего процесса](../../tools/native-host-macos/tests/host.test.mjs)
+
 ### Framing и валидация
 
 Каждый кадр содержит четырёхбайтовый беззнаковый размер тела в native byte
 order, затем JSON в UTF-8. На Apple Silicon и Windows x64/ARM64 порядок little-endian,
 младший байт идёт первым. В C# можно прочитать четыре байта циклом и использовать
 `BinaryPrimitives.ReadUInt32LittleEndian` на этих платформах. Размер измеряется в
-байтах UTF-8. DayTrace принимает максимум 16 КиБ тела в каждом направлении.
+байтах UTF-8. В контракте DayTrace предел 16 КиБ на тело в каждом направлении.
+Расширение проверяет размер исходящего JSON. Тестовый Host проверяет размер
+тела входящего и исходящего кадра. При чтении размер проверяется до выделения буфера.
 Пределы Chrome составляют 64 МиБ к Host и 1 МиБ к Chrome. В Windows открывать
 stdin/stdout как бинарные потоки. [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging).
 
@@ -292,7 +153,7 @@ stdin/stdout как бинарные потоки. [Native Messaging](https://de
 Манифест Host и манифест расширения — отдельные файлы. В Windows значение по
 умолчанию ключа `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.daytrace.browser_host`
 указывает на полный путь манифеста. Пользовательский путь macOS и команды установки
-приведены в [руководстве Host](../../tools/native-host-macos/README.md).
+приведены в [инструкции macOS](development-macos.md#установка-и-регистрация).
 
 ### Сопоставление с System.Text.Json
 
@@ -368,31 +229,31 @@ stdin/stdout как бинарные потоки. [Native Messaging](https://de
 ### Время и интервалы
 
 Существующая модель `ActivityInterval.cs` использует `DateTimeOffset StartUtc/EndUtc`.
-`schema.sql` хранит `start_utc_ms/end_utc_ms` как Unix milliseconds, требует
-`end_utc_ms > start_utc_ms`; fixture `demo.csv` содержит UTC ISO timestamps.
-Wire-формат ISO UTC согласуется с моделью; преобразование в Unix milliseconds
-происходит в будущем Storage, не в расширении. В модели пока нет domain и browser ID:
-не добавлять их в существующий record без согласования использования и хранения.
+`schema.sql` хранит `start_utc_ms/end_utc_ms` как Unix milliseconds и требует
+`end_utc_ms > start_utc_ms`. Fixture `demo.csv` содержит UTC ISO timestamps.
+Wire-формат ISO UTC согласуется с моделью, а преобразование в Unix milliseconds
+относится к будущей реализации Storage. Добавление domain и browser ID
+в существующий record требует согласования использования и хранения.
 
 Предложение: Core — единственный владелец общей временной шкалы.
 Когда системный сборщик считает foreground-процесс Chrome активным, свежий
-браузерный снимок уточняет его интервал; это не второй параллельный таймер.
+браузерный снимок уточняет интервал на той же шкале.
 Потеря фокуса/idle/lock/pause закрывают или меняют интервал по правилам Core.
 При нескольких профилях Chrome Core должен выбирать один соответствующий источник,
-а не суммировать длительности. Сопоставления Chrome windowId с HWND сейчас нет;
-системная проверка и арбитраж нескольких профилей требуют согласованного решения.
+для учёта длительности. Сопоставления Chrome windowId с HWND сейчас нет.
+Системная проверка и арбитраж нескольких профилей требуют согласованного решения.
 
 Порядок внутри сессии определяется `sequence`, не только часами.
-Core дополнительно фиксирует время приёма; скачки системных часов и поздние события
+Core дополнительно фиксирует время приёма. Скачки системных часов и поздние события
 не должны создавать отрицательные или пересекающиеся интервалы. Между источниками
 порядок задаёт Desktop, не несравнимые Chrome sequence.
-Политику допустимого опоздания согласовать; неизвестный промежуток отмечать разрывом,
-не восстанавливать непрерывное активное время по одному позднему снимку.
+Команда согласует политику допустимого опоздания. Неизвестный промежуток
+отмечается разрывом. Для восстановления нужен новый подтверждённый снимок.
 При запуске Core старый открытый интервал не продолжать автоматически.
 При обрыве IPC/транспорта Core должен сбросить браузерное уточнение: системный сборщик
 может продолжать общий интервал Chrome, но старый tab title нельзя считать актуальным
 до нового снимка. Закрытие последнего окна или завершение Chrome не гарантирует
-доставку последнего события; восстановление опирается также на системный сборщик
+доставку последнего события. Восстановление опирается также на системный сборщик
 и состояние канала, а не на обязательное сообщение при завершении worker.
 
 ## Оставшиеся задачи интеграции

@@ -158,7 +158,7 @@ Chrome. [CSP](https://developer.chrome.com/docs/extensions/reference/manifest/co
 
 Для повторения вручную выполните `npm --prefix extension run build:dev`,
 перезагрузите DayTrace в `chrome://extensions/` и используйте сценарии
-[проверки вкладок, паузы и фокуса](../../extension/README.md#проверка-вкладки-и-фокуса-после-hotfix-62)
+[проверки вкладок, паузы и фокуса](development-macos.md#проверка-в-chrome)
 и [подключения или безопасного отключения тестового процесса](../../tools/native-host-macos/README.md#ручная-проверка-в-chrome).
 При проверке жизненного цикла закройте DevTools. Живой Native Port сам удерживает
 worker, поэтому для воспроизведения простоя временно уберите Host только в

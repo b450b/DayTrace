@@ -1,16 +1,27 @@
-# Проверка production-интеграции на Windows
+# Установка DayTrace Chrome Extension на Windows
 
 Production-сборка Chrome готова к проверке контракта v1. Для сквозного запуска
 нужны исполняемый C# BrowserHost, приёмник IPC в Desktop и системный сборщик.
 На проверенных ветках `src/DayTrace.BrowserHost/` содержит только `.gitkeep`.
 Команды публикации Host становятся применимы после получения его проекта от команды.
 
-## Подготовка к проверке
+Сборку расширения и контракт проверили на macOS. Команды HKCU, запуск
+BrowserHost, IPC, системный фокус и сквозной сценарий ниже остаются
+непроверенными на Windows.
 
-1. Используйте Windows с Google Chrome 120+, Node.js 22+ и SDK .NET 8 для
-   текущего проекта WPF. Проверьте `dotnet --list-sdks` и `dotnet --list-runtimes`.
-   Работайте в `feature/chrome-extension` или согласованном командном checkout
-   с этой фазой и реализацией C#-компонентов.
+## Сборка и установка расширения
+
+1. Используйте 64-битную Windows, Google Chrome 120+, Git, PowerShell,
+   Node.js 22+ и совместимый npm. Для сборки текущего WPF-проекта
+   нужен .NET 8 SDK. Выполнение опубликованного Host зависит от способа его
+   поставки. Проверьте `dotnet --list-sdks` и `dotnet --list-runtimes`.
+
+   Если ветка опубликована, из клона DayTrace выполните `git fetch origin`
+   и `git switch --track origin/feature/chrome-extension` при первом checkout.
+   Если локальная ветка уже существует, используйте
+   `git switch feature/chrome-extension`. До публикации нужен checkout или
+   архив исходников от автора. После объединения используйте согласованную
+   основную ветку. [Порядок передачи](delivery.md#публикация-ветки-и-pull-request)
 2. Из корня DayTrace соберите расширение и Desktop.
 
    ```powershell
@@ -43,8 +54,10 @@ Production-сборка Chrome готова к проверке контракт
    Берите exe из publish-каталога вместе с DLL, `.deps.json`,
    `.runtimeconfig.json` и остальными файлами. Self-contained поставка
    включает runtime и согласуется командой отдельно. [Модели публикации .NET](https://learn.microsoft.com/en-us/dotnet/core/deploying/).
-4. Откройте `chrome://extensions/`, включите режим разработчика, загрузите
-   `extension/dist-prod/`. Скопируйте реальный ID с карточки расширения или из
+4. Откройте `chrome://extensions/`, включите **Режим разработчика**, нажмите
+   **Загрузить распакованное расширение** и выберите `extension/dist-prod/`.
+   Убедитесь, что DayTrace включён, и закрепите иконку в меню расширений.
+   Скопируйте реальный ID с карточки расширения или из
    `chrome.runtime.id` в консоли Service Worker. Используйте один экземпляр
    DayTrace в тестируемом профиле. ID каталога `dist/` может отличаться.
 
@@ -133,15 +146,30 @@ reg.exe query $registryPath /ve /reg:64
 старта проверьте publish-каталог, архитектуру exe и совместимый runtime.
 Системная регистрация и глобальная Execution Policy для этих шагов не нужны.
 
-### Удаление своей регистрации
+### Обновление и удаление
 
-В том же PowerShell выполните запросы к обоим представлениям. Для
+Для обновления выполните `npm --prefix extension run build:prod` из корня
+репозитория и нажмите **Обновить** на карточке DayTrace. При смене каталога
+сверьте новый ID. Обновите свою регистрацию, если ID изменился.
+
+Для удаления отключите или удалите DayTrace в `chrome://extensions/`. Удаление
+расширения закрывает Port, а манифест Host и ключ реестра удаляются отдельно.
+В PowerShell выполните запросы к обоим представлениям. Для
 созданной выше записи укажите `/reg:64`. При установке в другом представлении
 используйте его только после сверки владельца. Удалите значение по умолчанию
 своего ключа и свой манифест. Если адрес отличается от `$manifestPath`,
 остановитесь. Следующий фрагмент выполняет сверку перед удалением.
 
 ```powershell
+$templatePath = '.\contracts\native-messaging\windows-host.template.json'
+$config = Get-Content -Raw -LiteralPath $templatePath | ConvertFrom-Json
+$hostName = $config.name
+$manifestPath = Join-Path $env:LOCALAPPDATA "DayTrace\NativeMessagingHosts\$hostName.json"
+$registryPath = "HKCU\Software\Google\Chrome\NativeMessagingHosts\$hostName"
+$subKey = $registryPath.Substring(5)
+reg.exe query $registryPath /ve /reg:32
+reg.exe query $registryPath /ve /reg:64
+
 $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
     [Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Registry64)
 try {
@@ -174,15 +202,20 @@ try {
 1. Запустите `dotnet run --project .\src\DayTrace.Desktop\DayTrace.Desktop.csproj`
    или сборку Desktop от команды. Убедитесь по её диагностике, что приёмник
    локального IPC готов. Текущий каркас открывает окно истории без живого приёмника.
-2. Обновите DayTrace в Chrome. Убедитесь, что родитель BrowserHost — Chrome, а
-   exe расположен по пути production-манифеста. В консоли worker проверьте
-   handshake и `State synchronized`, в Desktop проверьте получение того же
-   синтетического контекста. Данные браузера должны попадать в Core через Desktop.
+2. Откройте Chrome и обновите DayTrace. Убедитесь, что родитель BrowserHost —
+   Chrome, а exe расположен по пути production-манифеста. В консоли worker
+   проверьте `Handshake completed`, `State synchronized` и
+   `Activity event acknowledged` при следующей смене вкладки. Popup должен
+   показать «BrowserHost подключён». Проверяйте доступность Desktop отдельно
+   по его диагностике и полученному синтетическому контексту.
 3. Откройте GitHub и YouTube или синтетические HTTP(S) страницы. Переключите
    вкладки, домен, заголовок и окна. Перейдите в IDE и вернитесь в Chrome.
    Сверьте системный foreground с полученным снимком. Смена только заголовка
    обновляет метаданные. Две подсистемы не начисляют время параллельно.
-4. Сверните Chrome, откройте служебную страницу, закройте активную вкладку и
+4. В popup нажмите **Приостановить отслеживание** и смените вкладку. Новые
+   браузерные метаданные не должны поступать. Нажмите **Возобновить
+   отслеживание** и проверьте обновлённый снимок. Сверните Chrome, откройте
+   служебную страницу, закройте активную вкладку и
    последнее окно. Старый сайт должен исчезать из текущей детализации.
    Проверьте, что инкогнито не передаёт заголовок, домен или идентификаторы вкладки.
 5. Закройте Desktop при открытом Chrome. Ожидайте `desktop_unavailable` или
