@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DayTrace · Макет</title>
+<style>
+:root{color-scheme:light;--ink:#182725;--muted:#566863;--line:#e1e7e2;--paper:#f5f7f3;--green:#185b49;--tint:#e4efe7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,input,select{border:1px solid var(--line);border-radius:8px;background:white;padding:8px 12px}
+button{cursor:pointer}button:hover{background:#eef4ee}button:disabled{cursor:default;opacity:.45}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+aside{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:#fafbf8;border-right:1px solid var(--line);padding:28px 17px 20px}
+.brand{display:flex;align-items:center;gap:10px;margin:0 10px 38px;font-size:21px;font-weight:720;letter-spacing:-.6px}
+.mark{display:grid;place-items:center;width:34px;height:34px;background:var(--green);color:white;border-radius:10px}
+nav{display:grid;gap:5px}
+nav button{display:flex;align-items:center;gap:11px;text-align:left;background:transparent;border-color:transparent;color:var(--muted);font-weight:600}
+nav button[aria-current="page"]{background:var(--tint);color:var(--green)}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.status{margin-top:auto;padding:12px;background:white;border:1px solid var(--line);border-radius:12px}
+.status p{margin:0 0 10px;font-weight:650}.status button{width:100%}
+.dot{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#298266}.paused .dot{background:#a96a24}
+main{width:100%;max-width:1450px;margin:auto;padding:32px clamp(20px,4vw,58px) 45px}
+header{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:24px}
+h1,h2,p{margin:0}h1{font-size:clamp(27px,3vw,38px);line-height:1.15;letter-spacing:-1.3px}h2{font-size:17px;letter-spacing:-.2px}
+.subtitle,.muted,small{color:var(--muted)}.subtitle{margin-top:6px}
+.demo{display:inline-block;color:var(--green);font-size:12px;font-weight:650;margin-bottom:8px}
+.date{display:flex;align-items:center;gap:6px;white-space:nowrap}.date button{min-width:34px}.date span{min-width:118px;text-align:center;font-weight:600}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.card{background:white;border:1px solid var(--line);border-radius:14px;padding:19px 21px}
+.metric{display:grid;gap:4px}.metric:first-child{background:#e9f2eb;border-color:#dce9df}
+.metric strong{font-size:29px;letter-spacing:-.9px;font-variant-numeric:tabular-nums}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:17px}
+.history{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(235px,1fr);gap:17px;margin-top:18px;align-items:start}
+.track{display:flex;height:30px;overflow:hidden;border-radius:7px;background:repeating-linear-gradient(135deg,#e8ede8,#e8ede8 4px,#f4f6f3 4px,#f4f6f3 8px)}
+.track span{height:100%}.ticks,.legend{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:7px;font-variant-numeric:tabular-nums}.legend{justify-content:flex-start;flex-wrap:wrap;gap:14px;margin-top:13px}
+.swatch{display:inline-block;vertical-align:middle;width:9px;height:9px;margin-right:5px;border-radius:3px;background:var(--color)}
+table{width:100%;border-collapse:collapse;text-align:left}th{font-size:12px;color:var(--muted);font-weight:600}td,th{border-bottom:1px solid var(--line);padding:9px 8px 9px 0}tbody tr:last-child td{border:0}td:first-child,td:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}td:last-child,th:last-child{text-align:right;padding-right:0}td small{display:block;overflow-wrap:anywhere}
+.app-row{margin:11px 0 14px}.app-row:last-child{margin-bottom:0}.app-label{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}.bar{height:6px;border-radius:6px;background:#eff3ee}.bar span{display:block;border-radius:inherit;height:100%;background:var(--color)}
+.empty{padding:24px 0;text-align:center;color:var(--muted)}.settings{max-width:720px;display:grid;gap:14px}.setting{display:flex;justify-content:space-between;gap:16px;align-items:center}.setting input{width:90px}.settings form{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.settings input[type=text]{flex:1;min-width:150px}.settings ul{padding:0;list-style:none;margin-bottom:0}.settings li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:1050px){.shell{grid-template-columns:185px 1fr}.history{grid-template-columns:1fr}}
+@media(max-width:710px){.shell{display:block}aside{height:auto;position:static;padding:12px}.brand{margin:0 0 10px}nav{display:flex;flex-wrap:wrap}.status{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}.status p{margin:0}.status button{width:auto}header{align-items:start;flex-wrap:wrap}.metrics{gap:6px}.card{padding:13px}.metric strong{font-size:20px}}
+</style>
+<div class="shell">
+  <aside aria-label="DayTrace">
+    <div class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 15h4l3-7 4 10 3-6h4"/></svg></span>DayTrace</div>
+    <nav aria-label="Разделы">
+      <button data-page="history" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/></svg>История дня</button>
+      <button data-page="stats"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m5 4V8m5 8V5"/></svg>Статистика</button>
+      <button data-page="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="#fafbf8"/><circle cx="16" cy="12" r="2" fill="#fafbf8"/><circle cx="10" cy="18" r="2" fill="#fafbf8"/></svg>Настройки</button>
+    </nav>
+    <div class="status"><p role="status"><span class="dot"></span><span id="tracking">Сбор активен</span></p><button id="pause" type="button">Приостановить</button></div>
+  </aside>
+  <main>
+    <header>
+      <div><span class="demo">Демонстрационный режим</span><h1 id="title">История дня</h1><p class="subtitle" id="subtitle"></p></div>
+      <div class="date"><button id="previous" aria-label="Предыдущий день">‹</button><span id="date-label"></span><button id="next" aria-label="Следующий день">›</button></div>
+    </header>
+    <section id="history" aria-labelledby="title">
+      <div class="metrics">
+        <div class="metric card"><span class="muted">Активность</span><strong id="active"></strong></div>
+        <div class="metric card"><span class="muted">Бездействие</span><strong id="idle"></strong></div>
+        <div class="metric card"><span class="muted">Приложения</span><strong id="count"></strong></div>
+      </div>
+      <section class="card" aria-labelledby="timeline-title">
+        <div class="card-head"><h2 id="timeline-title">Шкала активности</h2></div>
+        <div id="timeline"></div>
+      </section>
+      <div class="history">
+        <section class="card">
+          <div class="card-head"><h2>Журнал активности</h2><select id="filter" aria-label="Фильтр по приложению"></select></div>
+          <div id="journal"></div>
+        </section>
+        <section class="card"><div class="card-head"><h2>Время по приложениям</h2></div><div id="summary"></div></section>
+      </div>
+    </section>
+    <section id="stats" hidden aria-labelledby="title">
+      <div class="card"><div class="card-head"><h2>Доля активного времени</h2></div><div id="distribution"></div></div>
+    </section>
+    <section id="settings" class="settings" hidden aria-labelledby="title">
+      <div class="card setting"><div><h2><label for="threshold">Порог бездействия</label></h2><p class="muted">Время без клавиатуры и мыши до начала перерыва.</p></div><div><input id="threshold" type="number" min="1" max="60" value="5" aria-label="Порог бездействия, минут"> мин</div></div>
+      <div class="card">
+        <h2>Исключения из сбора</h2><p class="muted">Укажите имя процесса или домен сайта.</p>
+        <form id="exceptions"><select aria-label="Тип исключения"><option>Приложение</option><option>Сайт</option></select><input type="text" required maxlength="160" aria-label="Имя процесса или домен" placeholder="Например, private.example"><button>Добавить</button></form>
+        <ul id="rules"></ul>
+      </div>
+      <div class="card"><h2>Хранение истории</h2><p class="muted">В настольном приложении история будет храниться локально. В макете настройки сбрасываются при обновлении страницы.</p></div>
+    </section>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const labels = {
+  'VS Code': '#357966', 'Chrome': '#5987aa', 'Windows Terminal': '#856ca0',
+  'PDF Reader': '#b97c47', 'Бездействие': '#d6ded6'
+};
+// Minutes relative to 09:00. All intervals are fictional.
+const intervals = [
+  [0, 48, 'VS Code', 'DayTrace · MainWindow.xaml'],
+  [48, 80, 'Chrome', 'Документация WPF · Microsoft Learn'],
+  [80, 94, 'Windows Terminal', 'PowerShell · DayTrace'],
+  [94, 120, 'Бездействие', ''],
+  [120, 174, 'VS Code', 'DayTrace · ActivityInterval.cs'],
+  [174, 195, 'PDF Reader', 'Конспект.pdf'],
+  [195, 222, 'Chrome', 'SQLite · Документация'],
+  [222, 240, 'Бездействие', ''],
+  [240, 283, 'VS Code', 'DayTrace · schema.sql'],
+  [283, 300, 'Windows Terminal', 'PowerShell · сборка']
+];
+const duration = minutes => minutes >= 60
+  ? `${Math.floor(minutes / 60)} ч ${minutes % 60} мин` : `${minutes} мин`;
+const time = minute => new Date(Date.UTC(2026, 10, 2, 9, minute)).toISOString().slice(11, 16);
+const empty = '<p class="empty">За этот день записей пока нет.</p>';
+let day = 2;
+let page = 'history';
+
+function renderJournal(records) {
+  const selected = $('filter').value;
+  const rows = records.filter(([, , app]) => !selected || app === selected);
+  $('journal').innerHTML = rows.length ? `<table aria-label="Интервалы активности">
+    <thead><tr><th scope="col">Начало</th><th scope="col">Приложение / окно</th><th scope="col">Время</th></tr></thead>
+    <tbody>${rows.map(([start, end, app, title]) => `<tr><td>${time(start)}</td><td>
+    <span class="swatch" style="--color:${labels[app]}"></span>${app}${title ? `<small>${title}</small>` : ''}</td>
+    <td>${duration(end - start)}</td></tr>`).join('')}</tbody></table>` : empty;
+}
+
+function renderDay() {
+  const records = day === 2 ? intervals : [];
+  const totals = new Map();
+  let idle = 0;
+  for (const [start, end, app] of records) {
+    if (app === 'Бездействие') idle += end - start;
+    else totals.set(app, (totals.get(app) ?? 0) + end - start);
+  }
+  const active = [...totals.values()].reduce((sum, value) => sum + value, 0);
+  $('active').textContent = duration(active);
+  $('idle').textContent = duration(idle);
+  $('count').textContent = totals.size;
+  $('date-label').textContent = `${day} ноября 2026`;
+  $('previous').disabled = day === 1;
+  $('next').disabled = day === 3;
+  $('filter').innerHTML = '<option value="">Все записи</option>' + [...new Set(records.map(([, , app]) => app))]
+    .map(app => `<option>${app}</option>`).join('');
+  $('filter').disabled = !records.length;
+  $('timeline').innerHTML = records.length ? `<div class="track" role="img" aria-label="Интервалы с 09:00 до 14:00, подробности в журнале">
+    ${records.map(([start, end, app]) => `<span style="width:${(end-start)/3}%;background:${labels[app]}" title="${time(start)}–${time(end)} · ${app}"></span>`).join('')}
+    </div><div class="ticks">${[0,60,120,180,240,300].map(minute => `<span>${time(minute)}</span>`).join('')}</div>
+    <div class="legend">${Object.entries(labels).map(([app, color]) => `<span><i class="swatch" style="--color:${color}"></i>${app}</span>`).join('')}</div>` : empty;
+  const ranking = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  for (const [id, showShare] of [['summary', false], ['distribution', true]]) {
+    $(id).innerHTML = ranking.length ? ranking.map(([app, minutes]) => {
+      const share = Math.round(minutes / active * 100);
+      return `<div class="app-row"><div class="app-label"><span>${app}</span>
+        <span class="muted">${duration(minutes)}${showShare ? ` · ${share}%` : ''}</span></div>
+        <div class="bar" style="--color:${labels[app]}"><span style="width:${share}%"></span></div></div>`;
+    }).join('') : empty;
+  }
+  renderJournal(records);
+}
+
+const subtitles = {
+  history: 'Приложения, вкладки и перерывы за выбранный день.',
+  stats: 'Распределение времени за выбранный день.',
+  settings: 'Управление сбором активности и приватностью.'
+};
+for (const button of document.querySelectorAll('nav button')) {
+  button.onclick = () => {
+    $(page).hidden = true;
+    document.querySelector('[aria-current]').removeAttribute('aria-current');
+    page = button.dataset.page;
+    button.setAttribute('aria-current', 'page');
+    $(page).hidden = false;
+    $('title').textContent = button.textContent;
+    $('subtitle').textContent = subtitles[page];
+    document.querySelector('.date').hidden = page === 'settings';
+  };
+}
+$('previous').onclick = () => { day--; renderDay(); };
+$('next').onclick = () => { day++; renderDay(); };
+$('filter').onchange = () => renderJournal(day === 2 ? intervals : []);
+$('pause').onclick = () => {
+  const paused = document.querySelector('.status').classList.toggle('paused');
+  $('tracking').textContent = paused ? 'Сбор на паузе' : 'Сбор активен';
+  $('pause').textContent = paused ? 'Возобновить' : 'Приостановить';
+};
+$('threshold').onchange = event => {
+  const input = event.target;
+  input.value = Math.max(1, Math.min(60, Math.round(input.valueAsNumber || 5)));
+};
+$('exceptions').onsubmit = event => {
+  event.preventDefault();
+  const [type, input] = event.currentTarget.elements;
+  const name = input.value.trim();
+  if (!name) return;
+  const item = document.createElement('li');
+  const text = document.createElement('span');
+  text.textContent = `${type.value} · ${name}`;
+  const button = document.createElement('button');
+  button.textContent = 'Удалить';
+  button.setAttribute('aria-label', `Удалить исключение ${name}`);
+  button.onclick = () => { item.remove(); input.focus(); };
+  item.append(text, button);
+  $('rules').append(item);
+  input.value = '';
+  input.focus();
+};
+$('subtitle').textContent = subtitles[page];
+renderDay();
+</script>
+</html>
