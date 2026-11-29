@@ -5,10 +5,12 @@
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/DayTrace.ico</ApplicationIcon>
     <Version>0.0.1</Version>
     <AssemblyName>DayTrace</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/DayTrace.ico" />
     <ProjectReference Include="../DayTrace.Core/DayTrace.Core.csproj" />
     <ProjectReference Include="../DayTrace.Windows/DayTrace.Windows.csproj" />
     <ProjectReference Include="../DayTrace.Storage/DayTrace.Storage.csproj" />
