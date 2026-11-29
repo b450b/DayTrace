@@ -53,6 +53,7 @@ public partial class MainWindow : Window
 
     private void InitializeServices(object sender, RoutedEventArgs e)
     {
+        Loaded -= InitializeServices;
         try
         {
             var folder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -62,7 +63,7 @@ public partial class MainWindow : Window
             try { instanceLock = File.Open(System.IO.Path.Combine(path, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException)
             {
-                MessageBox.Show(this, "Не удалось открыть данные. Возможно, DayTrace уже запущен.", "DayTrace");
+                MessageBox.Show(this, "Не удалось открыть данные. Если DayTrace уже запущен, откройте его через значок рядом с часами.", "DayTrace");
                 Close();
                 return;
             }
@@ -80,6 +81,7 @@ public partial class MainWindow : Window
             DomainExclusions.Text = string.Join(", ", settings.ExcludedDomains);
             DarkTheme.IsChecked = settings.Dark;
             browser = new BrowserListener();
+            InitializeTray();
             ready = true;
             clock.Start();
             UpdateStatus();
@@ -130,7 +132,7 @@ public partial class MainWindow : Window
             {
                 nextRefresh = milliseconds + 2000;
                 if (HistoryDate.DisplayDateEnd != DateTime.Today) HistoryDate.DisplayDateEnd = DateTime.Today;
-                if (SettingsPage.Visibility != Visibility.Visible) RefreshDay();
+                if (IsVisible && SettingsPage.Visibility != Visibility.Visible) RefreshDay();
             }
         }
         catch (Exception error) when (error is SqliteException or IOException)
@@ -190,6 +192,7 @@ public partial class MainWindow : Window
             : "Запись выключена";
         TrackingButton.Content = recording ? "Пауза" : "Начать сбор";
         ChromeState.Text = browser?.Connected == true ? "Chrome подключён" : "Chrome не подключён";
+        UpdateTrayStatus();
     }
 
     private void ShowPage(object sender, RoutedEventArgs e) =>
@@ -345,6 +348,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         clock.Stop();
+        DisposeTray();
         if (source is not null)
         {
             if (source.Handle != IntPtr.Zero) _ = WTSUnRegisterSessionNotification(source.Handle);
