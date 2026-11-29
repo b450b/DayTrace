@@ -2,7 +2,11 @@
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
-    <UseWPF>true</UseWPF><OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.0.1</Version>
+    <AssemblyName>DayTrace</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DayTrace.Core/DayTrace.Core.csproj" />

@@ -5,6 +5,10 @@
     
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="schema.sql" />
     <ProjectReference Include="../DayTrace.Core/DayTrace.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.30" />
   </ItemGroup>
 </Project>
