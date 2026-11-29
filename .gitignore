@@ -3,6 +3,10 @@ obj/
 .vs/
 node_modules/
 dist/
+/extension/dist-prod/
+/extension/coverage/
+/tools/native-host-macos/coverage/
+.DS_Store
 *.sqlite*
 *.db
 .env

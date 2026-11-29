@@ -1,0 +1,7 @@
+{
+  "name": "com.daytrace.browser_host",
+  "description": "DayTrace Windows Native Messaging Host",
+  "path": "",
+  "type": "stdio",
+  "allowed_origins": []
+}
