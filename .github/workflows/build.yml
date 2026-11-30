@@ -9,3 +9,15 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet build src/DayTrace.Desktop -c Release
+      - run: dotnet build src/DayTrace.BrowserHost -c Release
+      - run: dotnet run --project tests/DayTrace.Checks -c Release
+  extension:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix extension ci
+      - run: npm --prefix extension test
+      - run: npm --prefix extension run build:prod

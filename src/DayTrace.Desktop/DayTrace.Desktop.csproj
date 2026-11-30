@@ -2,9 +2,16 @@
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
-    <UseWPF>true</UseWPF><OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/DayTrace.ico</ApplicationIcon>
+    <Version>0.0.1</Version>
+    <AssemblyName>DayTrace</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/DayTrace.ico" />
     <ProjectReference Include="../DayTrace.Core/DayTrace.Core.csproj" />
     <ProjectReference Include="../DayTrace.Windows/DayTrace.Windows.csproj" />
     <ProjectReference Include="../DayTrace.Storage/DayTrace.Storage.csproj" />
