@@ -1,0 +1,24 @@
+<UserControl x:Class="DayTrace.Desktop.Views.DayMetrics"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UniformGrid Columns="3">
+        <Border Style="{StaticResource Card}" Margin="0,0,8,0" Background="{DynamicResource MetricBrush}">
+            <StackPanel>
+                <TextBlock Text="Активное время" Style="{StaticResource MutedText}" />
+                <TextBlock Text="{Binding ActiveTime}" Style="{StaticResource Metric}" Foreground="{DynamicResource AccentBrush}" />
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}" Margin="4,0">
+            <StackPanel>
+                <TextBlock Text="Бездействие" Style="{StaticResource MutedText}" />
+                <TextBlock Text="{Binding IdleTime}" Style="{StaticResource Metric}" />
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}" Margin="8,0,0,0">
+            <StackPanel>
+                <TextBlock Text="Приложения" Style="{StaticResource MutedText}" />
+                <TextBlock Text="{Binding AppCount}" Style="{StaticResource Metric}" />
+            </StackPanel>
+        </Border>
+    </UniformGrid>
+</UserControl>
