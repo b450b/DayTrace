@@ -142,17 +142,37 @@
      </Border>
     </DockPanel>
     <Border x:Name="SummaryPage" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0">
-     <DockPanel>
-      <TextBlock DockPanel.Dock="Top" Text="Время по приложениям" FontWeight="SemiBold" Margin="0,0,0,9"/>
-      <TextBlock x:Name="EmptyStats" DockPanel.Dock="Top" Text="В этот день активность не записана." Foreground="{DynamicResource Muted}" Margin="0,8"/>
-      <ListView x:Name="StatRows" AutomationProperties.Name="Статистика приложений">
-       <ListView.View><GridView>
-        <GridViewColumn Header="Приложение" Width="210" DisplayMemberBinding="{Binding App}"/>
-        <GridViewColumn Header="Активное время" Width="145" DisplayMemberBinding="{Binding Duration}"/>
-        <GridViewColumn Header="Доля" Width="100" DisplayMemberBinding="{Binding Share}"/>
-       </GridView></ListView.View>
-      </ListView>
-     </DockPanel>
+     <Grid>
+      <Grid.RowDefinitions>
+       <RowDefinition Height="*"/>
+       <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,10">
+       <TextBlock DockPanel.Dock="Top" Text="Время по приложениям" FontWeight="SemiBold" Margin="0,0,0,7"/>
+       <TextBlock x:Name="EmptyStats" DockPanel.Dock="Top" Text="В этот день активность не записана." Foreground="{DynamicResource Muted}" Margin="0,8"/>
+       <ListView x:Name="StatRows" AutomationProperties.Name="Статистика приложений" SelectedValuePath="App"
+                 SelectionChanged="ChangeTabApplication">
+        <ListView.View><GridView>
+         <GridViewColumn Header="Приложение" Width="200" DisplayMemberBinding="{Binding App}"/>
+         <GridViewColumn Header="Активное время" Width="145" DisplayMemberBinding="{Binding Duration}"/>
+         <GridViewColumn Header="Доля" Width="100" DisplayMemberBinding="{Binding Share}"/>
+        </GridView></ListView.View>
+       </ListView>
+      </DockPanel>
+      <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+       <DockPanel>
+        <TextBlock x:Name="TabStatsHeading" DockPanel.Dock="Top" Text="Время по вкладкам" FontWeight="SemiBold" Margin="0,0,0,7"/>
+        <TextBlock x:Name="EmptyTabStats" DockPanel.Dock="Top" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,8"/>
+        <ListView x:Name="TabRows" AutomationProperties.Name="Время по вкладкам" Visibility="Collapsed">
+         <ListView.View><GridView>
+          <GridViewColumn Header="Вкладка" Width="250" DisplayMemberBinding="{Binding Title}"/>
+          <GridViewColumn Header="Домен" Width="144" DisplayMemberBinding="{Binding Domain}"/>
+          <GridViewColumn Header="Время" Width="92" DisplayMemberBinding="{Binding Duration}"/>
+         </GridView></ListView.View>
+        </ListView>
+       </DockPanel>
+      </Border>
+     </Grid>
     </Border>
     <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel>
