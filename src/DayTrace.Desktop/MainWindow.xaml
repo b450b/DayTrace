@@ -64,7 +64,9 @@
   <Style x:Key="CurrentMonthDay" TargetType="CalendarDayButton">
    <Style.Triggers>
     <Trigger Property="IsInactive" Value="True">
-     <Setter Property="Visibility" Value="Hidden"/>
+     <Setter Property="Opacity" Value="0"/>
+     <Setter Property="IsHitTestVisible" Value="False"/>
+     <Setter Property="Focusable" Value="False"/>
     </Trigger>
    </Style.Triggers>
   </Style>
