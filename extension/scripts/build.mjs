@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 JSON.parse(readFileSync("public/manifest.json", "utf8"));
 const variant = process.argv[2];
@@ -20,6 +20,14 @@ if (!/^[a-z0-9_]+(?:\.[a-z0-9_]+)*$/.test(hostName) || hostName.trim() !== hostN
   throw new Error("DAYTRACE_NATIVE_HOST must be a valid native messaging host name or disabled");
 }
 
+if (production) {
+  const output = new URL("../dist-prod", import.meta.url);
+  if (lstatSync(output, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error("dist-prod must be a regular output directory");
+  }
+  rmSync(output, { recursive: true, force: true });
+}
+
 const compiler = spawnSync(process.execPath, ["node_modules/typescript/bin/tsc", "--outDir", outDir], {
   stdio: "inherit",
 });
@@ -27,7 +35,7 @@ if (compiler.error) throw compiler.error;
 if (compiler.status !== 0) process.exit(compiler.status ?? 1);
 
 const hostMode = hostName === productionHost ? "production" : hostName === developmentHost ? "development" : null;
-cpSync("public", outDir, { recursive: true, filter: path => !path.endsWith(".gitkeep") });
+cpSync("public", outDir, { recursive: true });
 writeFileSync(`${outDir}/native-host-config.js`,
   `export const nativeHostName = ${JSON.stringify(hostName === "disabled" ? null : hostName)};\n` +
   `export const nativeHostMode = ${JSON.stringify(hostMode)};\n`);

@@ -10,7 +10,7 @@ if ((Test-Path -LiteralPath $target) -and (Get-ChildItem -LiteralPath $target -F
     throw "Destination is not empty: $target"
 }
 
-dotnet publish "$root/src/DayTrace.Desktop" -c Release -r $Runtime --self-contained true -o $target
+dotnet publish "$root/src/DayTrace.Desktop" -c Release -r $Runtime --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $target
 if ($LASTEXITCODE -ne 0) { throw "Desktop publish failed." }
 
 dotnet publish "$root/src/DayTrace.BrowserHost" -c Release -r $Runtime --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o "$target/browser-host"
