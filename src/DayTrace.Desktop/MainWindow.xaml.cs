@@ -37,11 +37,11 @@ public partial class MainWindow : Window
     private HwndSource? source;
     private long nextRefresh;
     private DaySummary? summary;
-    private bool updatingStatRows;
 
     public MainWindow()
     {
         InitializeComponent();
+        StatRows.ItemsSource = appStatistics;
         HistoryDate.DisplayDateStart = new DateTime(2000, 1, 1);
         HistoryDate.DisplayDateEnd = DateTime.Today;
         HistoryDate.SelectedDate = DateTime.Today;
@@ -241,7 +241,6 @@ public partial class MainWindow : Window
             ? "За этот день записей пока нет. Нажмите «Начать сбор»."
             : "За этот день записей пока нет.";
         EmptyHistory.Visibility = summary.Intervals.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyStats.Visibility = summary.ByApplication.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var zone = TimeZoneInfo.Local;
         HistoryRows.ItemsSource = summary.Intervals.Reverse().Select(row => new HistoryRow(
             $"{Local(row.StartUtc, zone):HH:mm:ss}–{Local(row.EndUtc, zone):HH:mm:ss}",
@@ -251,44 +250,6 @@ public partial class MainWindow : Window
             FormatDuration(row.Duration))).ToArray();
         RefreshStatistics(summary);
         RenderTimeline();
-    }
-
-    private void RefreshStatistics(DaySummary day)
-    {
-        var selected = StatRows.SelectedValue as string;
-        var rows = day.ByApplication.Select(row => new StatRow(row.ProcessName,
-            FormatDuration(row.Duration), (row.Duration / day.Active).ToString("P0", Russian))).ToArray();
-        updatingStatRows = true;
-        try
-        {
-            StatRows.ItemsSource = rows;
-            StatRows.SelectedValue = rows.FirstOrDefault(row => StringComparer.OrdinalIgnoreCase.Equals(row.App, selected))?.App
-                ?? day.Intervals.FirstOrDefault(row => row.Context.Kind == ActivityKind.Active &&
-                    (row.Context.TabTitle is not null || row.Context.Domain is not null))?.Context.ProcessName
-                ?? rows.FirstOrDefault()?.App;
-        }
-        finally { updatingStatRows = false; }
-        RefreshTabStatistics();
-    }
-
-    private void ChangeTabApplication(object sender, SelectionChangedEventArgs e)
-    {
-        if (!updatingStatRows) RefreshTabStatistics();
-    }
-
-    private void RefreshTabStatistics()
-    {
-        var selected = StatRows.SelectedValue as string;
-        var tabs = selected is not null ? summary?.TabsFor(selected) ?? [] : [];
-        TabStatsHeading.Text = selected is null ? "Время по вкладкам" : $"Время по вкладкам · {selected}";
-        EmptyTabStats.Text = selected is null
-            ? "Выберите приложение в списке выше."
-            : "За этот день для выбранного приложения нет данных о вкладках.";
-        EmptyTabStats.Visibility = tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TabRows.Visibility = tabs.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        TabRows.ItemsSource = tabs.Select(tab => new TabStatRow(
-            tab.Title ?? (tab.Domain is null ? "Без данных о вкладке" : "Без заголовка"),
-            tab.Domain ?? "—", FormatDuration(tab.Duration))).ToArray();
     }
 
     private void ResizeTimeline(object sender, SizeChangedEventArgs e) => RenderTimeline();
@@ -407,8 +368,6 @@ public partial class MainWindow : Window
         : duration.TotalMinutes >= 1 ? $"{duration.Minutes} мин {duration.Seconds} с" : $"{duration.Seconds} с";
 
     public sealed record HistoryRow(string Time, string App, string Detail, string Duration);
-    public sealed record StatRow(string App, string Duration, string Share);
-    public sealed record TabStatRow(string Title, string Domain, string Duration);
 
     [DllImport("wtsapi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
