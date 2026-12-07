@@ -504,6 +504,34 @@ test("production rejects a development hello before any browser data leaves the 
   assert.match(console.warn.mock.calls[0].arguments[0], /Unexpected native host mode/);
 });
 
+test("production reconnects promptly after a connected Desktop closes", async t => {
+  const h = setup(t, undefined, {}, "production");
+  const first = await h.ready();
+  first.fail();
+  t.mock.timers.tick(1000);
+  const restarted = h.ports.at(-1);
+  assert.notEqual(restarted, first);
+  restarted.reply("hello_ack");
+  assert.equal(restarted.last.eventType, "state_sync");
+  restarted.reply("ack");
+  assert.equal(h.transport.getSnapshot().state, "connected");
+});
+
+test("production keeps retrying while Desktop stays closed, then recovers", async t => {
+  const h = setup(t, undefined, {}, "production");
+  let port = await h.start();
+  for (let attempt = 0; attempt < 9; attempt++) {
+    port.onMessage.emit({ ...production.unavailableAtHello, replyTo: port.last.messageId });
+    assert.equal(h.transport.getSnapshot().state, "waiting");
+    const retry = await h.retry();
+    assert.notEqual(retry, port);
+    port = retry;
+  }
+  port.reply("hello_ack");
+  port.reply("ack");
+  assert.equal(h.transport.getSnapshot().state, "connected");
+});
+
 test("production retries an unavailable Desktop at handshake or sync and then sends the latest state", async t => {
   let current = event();
   const h = setup(t, () => h.transport.publish(current), {}, "production");

@@ -80,6 +80,7 @@ public partial class MainWindow : Window
             AppExclusions.Text = string.Join(", ", settings.ExcludedApps);
             DomainExclusions.Text = string.Join(", ", settings.ExcludedDomains);
             DarkTheme.IsChecked = settings.Dark;
+            RestoreChrome();
             browser = new BrowserListener();
             InitializeTray();
             ready = true;

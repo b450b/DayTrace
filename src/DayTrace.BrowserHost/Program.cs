@@ -10,12 +10,37 @@ using var output = Console.OpenStandardOutput();
 using var pipe = new NamedPipeClientStream(".", BrowserBridge.PipeName, PipeDirection.InOut,
     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 var protocol = new NativeSession();
+var probeBuffer = new byte[1];
 try
 {
     while (true)
     {
         string? body;
-        try { body = await BrowserBridge.ReadAsync(input); }
+        try
+        {
+            var next = BrowserBridge.ReadAsync(input);
+            if (pipe.IsConnected && !next.IsCompleted)
+            {
+                // Between requests Desktop never writes. EOF (or an error) means this
+                // session is over even if Chrome stays on the same tab.
+                using var cancelProbe = new CancellationTokenSource();
+                var probe = pipe.ReadAsync(probeBuffer.AsMemory(), cancelProbe.Token).AsTask();
+                if (await Task.WhenAny(next, probe) == probe)
+                {
+                    await probe;
+                    return 0;
+                }
+
+                cancelProbe.Cancel();
+                try
+                {
+                    await probe;
+                    return 0;
+                }
+                catch (OperationCanceledException) when (cancelProbe.IsCancellationRequested) { }
+            }
+            body = await next;
+        }
         catch (DecoderFallbackException)
         {
             await BrowserBridge.WriteAsync(output, NativeSession.Error("invalid_utf8", null));
