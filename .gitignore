@@ -9,5 +9,8 @@ dist/
 .DS_Store
 *.sqlite*
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 .env
 *.user

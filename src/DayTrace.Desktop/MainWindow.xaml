@@ -61,6 +61,66 @@
    <Setter Property="Padding" Value="6,8"/>
    <Setter Property="HorizontalContentAlignment" Value="Left"/>
   </Style>
+  <Style x:Key="CurrentMonthDay" TargetType="CalendarDayButton">
+   <Style.Triggers>
+    <Trigger Property="IsInactive" Value="True">
+     <Setter Property="Opacity" Value="0"/>
+     <Setter Property="IsHitTestVisible" Value="False"/>
+     <Setter Property="Focusable" Value="False"/>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="CurrentMonthCalendar" TargetType="Calendar">
+   <Setter Property="CalendarDayButtonStyle" Value="{StaticResource CurrentMonthDay}"/>
+  </Style>
+  <DataTemplate x:Key="StatisticsAppHeading">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
+    <TextBlock Text="{Binding App}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="1" Text="{Binding Totals.Duration}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="2" Text="{Binding Totals.Share}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+   </Grid>
+  </DataTemplate>
+  <Style x:Key="StatisticsExpander" TargetType="Expander">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Expander">
+      <StackPanel>
+       <ToggleButton IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                    Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                    AutomationProperties.Name="{Binding App}">
+        <ToggleButton.Template>
+         <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Row" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+                  BorderThickness="1" CornerRadius="7" Padding="10,9">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="21"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Path x:Name="Chevron" Data="M 0,0 L 4,4 L 0,8" Stroke="{DynamicResource Accent}" StrokeThickness="1.6"
+                  VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+            <ContentPresenter Grid.Column="1" ContentSource="Content"/>
+           </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Row" Property="Background" Value="{DynamicResource Tint}"/>
+            <Setter TargetName="Chevron" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter>
+           </Trigger>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
+           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </ToggleButton.Template>
+       </ToggleButton>
+       <ContentPresenter x:Name="Details" ContentSource="Content" Visibility="Collapsed"/>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Details" Property="Visibility" Value="Visible"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
  </Window.Resources>
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition Width="186"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -95,7 +155,8 @@
      <TextBlock x:Name="PageHint" Foreground="{DynamicResource Muted}"/>
     </StackPanel>
     <StackPanel x:Name="DateControls" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-     <DatePicker x:Name="HistoryDate" Width="124" SelectedDateChanged="ChangeDate" VerticalAlignment="Center" AutomationProperties.Name="Дата истории"/>
+     <DatePicker x:Name="HistoryDate" Width="124" SelectedDateChanged="ChangeDate" VerticalAlignment="Center"
+                 CalendarStyle="{StaticResource CurrentMonthCalendar}" FirstDayOfWeek="Monday" AutomationProperties.Name="Дата истории"/>
      <Button Content="Сегодня" Click="SelectToday" Margin="7,0,0,0"/>
     </StackPanel>
    </Grid>
@@ -143,15 +204,64 @@
     </DockPanel>
     <Border x:Name="SummaryPage" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0">
      <DockPanel>
-      <TextBlock DockPanel.Dock="Top" Text="Время по приложениям" FontWeight="SemiBold" Margin="0,0,0,9"/>
+      <Grid DockPanel.Dock="Top" Margin="31,0,11,9">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
+       <TextBlock Text="Приложение" FontWeight="SemiBold"/>
+       <TextBlock Grid.Column="1" Text="Время" HorizontalAlignment="Right" Foreground="{DynamicResource Muted}"/>
+       <TextBlock Grid.Column="2" Text="Доля" HorizontalAlignment="Right" Foreground="{DynamicResource Muted}"/>
+      </Grid>
       <TextBlock x:Name="EmptyStats" DockPanel.Dock="Top" Text="В этот день активность не записана." Foreground="{DynamicResource Muted}" Margin="0,8"/>
-      <ListView x:Name="StatRows" AutomationProperties.Name="Статистика приложений">
-       <ListView.View><GridView>
-        <GridViewColumn Header="Приложение" Width="210" DisplayMemberBinding="{Binding App}"/>
-        <GridViewColumn Header="Активное время" Width="145" DisplayMemberBinding="{Binding Duration}"/>
-        <GridViewColumn Header="Доля" Width="100" DisplayMemberBinding="{Binding Share}"/>
-       </GridView></ListView.View>
-      </ListView>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <ItemsControl x:Name="StatRows" AutomationProperties.Name="Статистика приложений">
+        <ItemsControl.ItemTemplate>
+         <DataTemplate>
+          <Grid Margin="0,0,0,5">
+           <Border x:Name="FlatRow" Padding="31,10,11,10">
+            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource StatisticsAppHeading}"/>
+           </Border>
+           <Expander x:Name="BrowserRow" Visibility="Collapsed" Style="{StaticResource StatisticsExpander}"
+                     Header="{Binding}" HeaderTemplate="{StaticResource StatisticsAppHeading}" IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="32,8,11,6">
+             <StackPanel>
+              <TextBlock Text="Время по вкладкам" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,3"/>
+              <ItemsControl ItemsSource="{Binding Totals.Tabs}">
+               <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                 <Grid Margin="0,4">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,10,0">
+                   <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                   <TextBlock Text="{Binding Domain}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Duration}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                 </Grid>
+                </DataTemplate>
+               </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="За этот день Chrome не передал данные о вкладках." Foreground="{DynamicResource Muted}" TextWrapping="Wrap">
+               <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                 <Setter Property="Visibility" Value="Collapsed"/>
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding Totals.Tabs.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBlock.Style>
+              </TextBlock>
+             </StackPanel>
+            </Border>
+           </Expander>
+          </Grid>
+          <DataTemplate.Triggers>
+           <DataTrigger Binding="{Binding CanExpand}" Value="True">
+            <Setter TargetName="FlatRow" Property="Visibility" Value="Collapsed"/>
+            <Setter TargetName="BrowserRow" Property="Visibility" Value="Visible"/>
+           </DataTrigger>
+          </DataTemplate.Triggers>
+         </DataTemplate>
+        </ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </ScrollViewer>
      </DockPanel>
     </Border>
     <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

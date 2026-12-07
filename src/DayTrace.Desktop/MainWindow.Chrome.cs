@@ -8,6 +8,20 @@ namespace DayTrace.Desktop;
 
 public partial class MainWindow
 {
+    private static string ChromeHostPath => Path.Combine(AppContext.BaseDirectory, "browser-host", "DayTrace.BrowserHost.exe");
+
+    private void RestoreChrome()
+    {
+        try
+        {
+            ChromeExtensionId.Text = ChromeRegistration.Restore(ChromeHostPath, userDirectory!) ?? "";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            ShowNotice("Не удалось восстановить подключение Chrome. Проверьте раздел «Вкладки Chrome» в настройках.");
+        }
+    }
+
     private void ConnectChrome(object sender, RoutedEventArgs e)
     {
         if (userDirectory is null) return;
@@ -18,7 +32,7 @@ public partial class MainWindow
             return;
         }
 
-        var host = Path.Combine(AppContext.BaseDirectory, "browser-host", "DayTrace.BrowserHost.exe");
+        var host = ChromeHostPath;
         if (!File.Exists(host))
         {
             ShowNotice("Для подключения Chrome запустите DayTrace из полной переносимой сборки.");
@@ -43,6 +57,7 @@ public partial class MainWindow
         {
             ChromeRegistration.Unregister(userDirectory);
             browser?.DisconnectClients();
+            ChromeExtensionId.Clear();
             ShowNotice("Связь с расширением удалена. При желании удалите и само расширение в Chrome.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)

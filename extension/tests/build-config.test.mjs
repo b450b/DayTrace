@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 test("production builds into its own directory with the Windows host even amid a development override", async () => {
   const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
   const developmentConfig = read("../dist/native-host-config.js");
+  const output = new URL("../dist-prod/", import.meta.url);
+  mkdirSync(output, { recursive: true });
+  writeFileSync(new URL("obsolete.js", output), "// Simulate a file left over from an older build");
   execFileSync(process.execPath, ["scripts/build.mjs", "--prod"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     env: { ...process.env, DAYTRACE_NATIVE_HOST: "com.daytrace.browser_host.dev" },
@@ -18,6 +21,7 @@ test("production builds into its own directory with the Windows host even amid a
   assert.equal(read("../dist/native-host-config.js"), developmentConfig);
   assert.deepEqual(JSON.parse(read("../dist-prod/manifest.json")), JSON.parse(read("../public/manifest.json")));
   const artifact = readdirSync(new URL("../dist-prod/", import.meta.url));
+  assert.ok(!artifact.includes("obsolete.js"));
   assert.ok(artifact.includes("service-worker.js"));
   assert.ok(artifact.includes("popup.js"));
   assert.ok(artifact.includes("popup.css"));

@@ -39,6 +39,9 @@ try
         Require(today.ByApplication.Count == 2 &&
             today.ByApplication.Single(app => app.ProcessName == "chrome").Duration == TimeSpan.FromSeconds(2),
             "Chrome context contributes only one interval to totals.");
+        Require(today.TabsFor("Chrome").Single() is { Title: "Reference", Domain: "example.org" } tab &&
+            tab.Duration == TimeSpan.FromSeconds(2) && today.TabsFor("notepad").Count == 0,
+            "Tab totals use the same local-day boundaries as application totals.");
         Require(today.Intervals.Zip(today.Intervals.Skip(1)).All(pair => pair.First.EndUtc <= pair.Second.StartUtc),
             "Intervals never overlap.");
         Require(today.Intervals.Single(row => row.Context.Kind == ActivityKind.Excluded).Context is
@@ -55,6 +58,23 @@ try
     using (var cleared = new ActivityStore(path))
         Require(cleared.ReadDay(midnight.UtcDateTime, TimeZoneInfo.Utc).Intervals.Count == 0,
             "Cleared history remains empty after restart.");
+
+    var sameTitleOtherDomain = chrome with { Domain = "example.com" };
+    var missingTab = chrome with { Domain = null, TabTitle = null };
+    var withoutTitle = chrome with { Domain = "example.net", TabTitle = null };
+    var grouped = DaySummary.From([
+        new(midnight, midnight.AddSeconds(3), chrome),
+        new(midnight.AddSeconds(3), midnight.AddSeconds(8), chrome with { Domain = "EXAMPLE.ORG" }),
+        new(midnight.AddSeconds(8), midnight.AddSeconds(14), sameTitleOtherDomain),
+        new(midnight.AddSeconds(14), midnight.AddSeconds(16), missingTab),
+        new(midnight.AddSeconds(16), midnight.AddSeconds(17), withoutTitle),
+        new(midnight.AddSeconds(17), midnight.AddSeconds(27), idle)
+    ]).TabsFor("chrome");
+    Require(grouped.Count == 4 && grouped[0] == new TabTotal("Reference", "example.org", TimeSpan.FromSeconds(8)) &&
+        grouped[1] == new TabTotal("Reference", "example.com", TimeSpan.FromSeconds(6)) &&
+        grouped[2] == new TabTotal(null, null, TimeSpan.FromSeconds(2)) &&
+        grouped[3] == new TabTotal(null, "example.net", TimeSpan.FromSeconds(1)),
+        "Tab times merge repeat visits, separate domains, include unassigned Chrome time and exclude idle.");
 
     var zone = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
     var autumn = new DateTime(2026, 11, 1);

@@ -10,7 +10,7 @@ interface ConnectionView {
   icon: "link" | "unlink" | "warning" | "check" | "refresh";
 }
 
-export function connectionView(connection?: ConnectionSnapshot): ConnectionView {
+export function connectionView(connection?: ConnectionSnapshot, windows = false): ConnectionView {
   if (!connection) return { title: "Проверяем состояние…", detail: "Native Messaging", tone: "neutral", icon: "link" };
   switch (connection.error) {
     case "host-not-found":
@@ -34,14 +34,15 @@ export function connectionView(connection?: ConnectionSnapshot): ConnectionView 
     case "connecting":
       return { title: "Подключение…", detail: "Открываем локальный канал.", tone: "warning", icon: "refresh" };
     case "handshaking":
+      if (windows) return { title: "Ожидаем DayTrace…", detail: "Связь установится автоматически после запуска приложения.", tone: "warning", icon: "refresh" };
       return { title: "Проверка соединения…", detail: "Ожидаем ответ локального хоста.", tone: "warning", icon: "refresh" };
     case "synchronizing":
       return { title: "Синхронизация…", detail: "Ожидаем подтверждение снимка.", tone: "warning", icon: "refresh" };
     case "connected":
       return {
-        title: connection.hostMode === "development" ? "Тестовый хост подключён" : "BrowserHost подключён",
+        title: connection.hostMode === "development" ? "Тестовый хост подключён" : "DayTrace подключён",
         detail: connection.hostMode === "development"
-          ? "Режим разработки · проверка сообщений" : "Связь с приложением не подтверждена",
+          ? "Режим разработки · проверка сообщений" : "Связь с приложением установлена",
         tone: "success", icon: "check",
       };
     case "waiting":

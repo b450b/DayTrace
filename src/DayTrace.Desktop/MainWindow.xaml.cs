@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        StatRows.ItemsSource = appStatistics;
         HistoryDate.DisplayDateStart = new DateTime(2000, 1, 1);
         HistoryDate.DisplayDateEnd = DateTime.Today;
         HistoryDate.SelectedDate = DateTime.Today;
@@ -80,6 +81,7 @@ public partial class MainWindow : Window
             AppExclusions.Text = string.Join(", ", settings.ExcludedApps);
             DomainExclusions.Text = string.Join(", ", settings.ExcludedDomains);
             DarkTheme.IsChecked = settings.Dark;
+            RestoreChrome();
             browser = new BrowserListener();
             InitializeTray();
             ready = true;
@@ -239,7 +241,6 @@ public partial class MainWindow : Window
             ? "За этот день записей пока нет. Нажмите «Начать сбор»."
             : "За этот день записей пока нет.";
         EmptyHistory.Visibility = summary.Intervals.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyStats.Visibility = summary.ByApplication.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var zone = TimeZoneInfo.Local;
         HistoryRows.ItemsSource = summary.Intervals.Reverse().Select(row => new HistoryRow(
             $"{Local(row.StartUtc, zone):HH:mm:ss}–{Local(row.EndUtc, zone):HH:mm:ss}",
@@ -247,8 +248,7 @@ public partial class MainWindow : Window
             string.Join(" · ", new[] { row.Context.TabTitle ?? row.Context.WindowTitle, row.Context.Domain }
                 .Where(value => !string.IsNullOrWhiteSpace(value))),
             FormatDuration(row.Duration))).ToArray();
-        StatRows.ItemsSource = summary.ByApplication.Select(row => new StatRow(row.ProcessName,
-            FormatDuration(row.Duration), (row.Duration / summary.Active).ToString("P0", Russian))).ToArray();
+        RefreshStatistics(summary);
         RenderTimeline();
     }
 
@@ -368,7 +368,6 @@ public partial class MainWindow : Window
         : duration.TotalMinutes >= 1 ? $"{duration.Minutes} мин {duration.Seconds} с" : $"{duration.Seconds} с";
 
     public sealed record HistoryRow(string Time, string App, string Detail, string Duration);
-    public sealed record StatRow(string App, string Duration, string Share);
 
     [DllImport("wtsapi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

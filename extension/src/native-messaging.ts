@@ -7,6 +7,7 @@ import {
 export const RECONNECT_ALARM = "daytrace-native-reconnect";
 const RECOVERY_KEY = "daytraceNativeRecovery";
 const FIRST_DELAY_MS = 30_000;
+const RESTART_DELAY_MS = 1_000;
 const MAX_DELAY_MS = 300_000;
 const MAX_RETRIES = 6;
 const RESPONSE_TIMEOUT_MS = 5_000;
@@ -70,6 +71,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   let attempts = 0;
   let delay = FIRST_DELAY_MS;
   let retryAt = 0;
+  let restartTimer: ReturnType<typeof setTimeout> | undefined;
   let operations = Promise.resolve();
   let wasReady = false;
   const queue: ActivityEvent[] = [];
@@ -126,19 +128,28 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
     minimumDelay = 0, blocked = false, code = "communication-error",
   }: { minimumDelay?: number; blocked?: boolean; code?: ConnectionError } = {}): void {
     console.warn(`[DayTrace] ${reason}`);
-    if (blocked || attempts >= MAX_RETRIES) {
+    const desktopUnavailable = hostMode === "production" && code === "desktop-unavailable";
+    if (blocked || (!desktopUnavailable && attempts >= MAX_RETRIES)) {
       update("blocked", code);
       void save({ attempts, delay, retryAt: null, error: code });
       console.warn("[DayTrace] Native reconnect paused; request a new connection to try again");
       return;
     }
-    attempts++;
-    const wait = Math.max(delay, minimumDelay);
-    delay = Math.min(wait * 2, MAX_DELAY_MS);
+    attempts = Math.min(attempts + 1, MAX_RETRIES);
+    const restarting = hostMode === "production" && wasReady && attempts === 1 &&
+      (code === "host-disconnected" || desktopUnavailable);
+    const wait = restarting ? RESTART_DELAY_MS : desktopUnavailable ? FIRST_DELAY_MS : Math.max(delay, minimumDelay);
+    if (!restarting) delay = Math.min(wait * 2, MAX_DELAY_MS);
     retryAt = Date.now() + wait;
     update("waiting", code);
     void save({ attempts, delay, retryAt, error: code });
+    if (restarting) scheduleRestart();
     console.info(`[DayTrace] Reconnect scheduled in ${wait / 1_000}s (${attempts}/${MAX_RETRIES})`);
+  }
+
+  function scheduleRestart(): void {
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => onRetryAlarm(RECONNECT_ALARM), Math.max(0, retryAt - Date.now()));
   }
 
   function failConnection(current: Connection, reason: string, blocked = false,
@@ -163,7 +174,10 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
       return;
     }
     current.pending = message;
-    waitFor(current, message.type === "hello" ? "Native handshake timeout" : "Native ACK timeout");
+    // On Windows the registered Host waits for Desktop before replying to hello.
+    // The port remains open so a newly started Desktop can connect immediately.
+    if (message.type !== "hello" || hostMode !== "production")
+      waitFor(current, message.type === "hello" ? "Native handshake timeout" : "Native ACK timeout");
     try {
       current.port.postMessage(message);
     } catch {
@@ -246,6 +260,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   }
 
   function connect(): void {
+    clearTimeout(restartTimer);
     update("connecting");
     console.info("[DayTrace] Connecting to native host");
     let port: chrome.runtime.Port;
@@ -303,6 +318,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
         if (recovery.retryAt > Date.now()) {
           retryAt = recovery.retryAt;
           update("waiting", recovery.error);
+          if (hostMode === "production" && retryAt - Date.now() <= RESTART_DELAY_MS) scheduleRestart();
           if (alarm?.scheduledTime !== retryAt) await armRetry(retryAt);
           return;
         }
@@ -316,6 +332,7 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
 
   function reset(): Promise<void> {
     lifecycle++;
+    clearTimeout(restartTimer);
     if (connection) close(connection);
     state = "disabled";
     attempts = 0;
@@ -330,7 +347,8 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   }
 
   function reconnect(): Promise<void> {
-    if (state === "connecting" || state === "handshaking" || state === "synchronizing") return operations;
+    if (state === "connecting" || state === "synchronizing" ||
+        (state === "handshaking" && hostMode !== "production")) return operations;
     void reset();
     return start();
   }
