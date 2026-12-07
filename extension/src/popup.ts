@@ -45,9 +45,10 @@ function applyTheme(): void {
 function render(): void {
   const preferences = state?.preferences;
   const connection = state?.connection;
-  const connectedView = connectionView(preferences ? connection : undefined);
+  const windows = state?.buildMode === "production";
+  const connectedView = connectionView(preferences ? connection : undefined, windows);
   const trackingView = activityView(preferences?.trackingEnabled, state?.activity, selectedTab);
-  const connecting = connection?.state === "connecting" || connection?.state === "handshaking" ||
+  const connecting = connection?.state === "connecting" || (connection?.state === "handshaking" && !windows) ||
     connection?.state === "synchronizing";
   const version = state?.extensionVersion ? "v" + state.extensionVersion : "";
   const dev = state?.buildMode === "development";

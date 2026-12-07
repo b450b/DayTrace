@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DayTrace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browser activity tracking extension for DayTrace.",
   "minimum_chrome_version": "120",
   "permissions": ["tabs", "nativeMessaging", "alarms", "storage"],

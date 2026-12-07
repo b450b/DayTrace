@@ -60,11 +60,11 @@ test("popup validates snapshots and safe errors before rendering", () => {
   assert.equal(parsePopupReply({ type: "error", code: "stack trace" }), undefined);
 });
 
-test("popup describes development and production Host without claiming Desktop is connected", () => {
+test("popup distinguishes a connected Windows app from a test Host and a Host waiting for the app", () => {
   const phase = (state, hostMode = null, error = null) => connectionView({ state, hostMode, error });
   assert.match(phase("connected", "development").title, /Тестовый хост/);
-  assert.match(phase("connected", "production").title, /BrowserHost/);
-  assert.match(phase("connected", "production").detail, /не подтверждена/);
+  assert.match(phase("connected", "production").title, /DayTrace подключён/);
+  assert.match(connectionView({ state: "handshaking", hostMode: null, error: null }, true).title, /Ожидаем DayTrace/);
   assert.match(phase("waiting", null, "desktop-unavailable").title, /DayTrace недоступно/);
   assert.match(phase("waiting", null, "host-not-found").title, /не найден/);
   assert.match(phase("blocked", null, "incompatible-version").title, /Несовместимая/);

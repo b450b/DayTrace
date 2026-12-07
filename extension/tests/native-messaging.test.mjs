@@ -511,9 +511,23 @@ test("production reconnects promptly after a connected Desktop closes", async t 
   t.mock.timers.tick(1000);
   const restarted = h.ports.at(-1);
   assert.notEqual(restarted, first);
+  t.mock.timers.tick(60_000);
+  assert.equal(h.ports.length, 2);
+  assert.equal(h.transport.getSnapshot().state, "handshaking");
   restarted.reply("hello_ack");
   assert.equal(restarted.last.eventType, "state_sync");
   restarted.reply("ack");
+  assert.equal(h.transport.getSnapshot().state, "connected");
+});
+
+test("production waits on the original port when Chrome opens before Desktop", async t => {
+  const h = setup(t, undefined, {}, "production");
+  const port = await h.start();
+  t.mock.timers.tick(60_000);
+  assert.equal(port.closed, false);
+  assert.equal(port.messages.length, 1);
+  port.reply("hello_ack");
+  port.reply("ack");
   assert.equal(h.transport.getSnapshot().state, "connected");
 });
 

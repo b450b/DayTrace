@@ -136,7 +136,8 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
       return;
     }
     attempts = Math.min(attempts + 1, MAX_RETRIES);
-    const restarting = hostMode === "production" && wasReady && attempts === 1 && code === "host-disconnected";
+    const restarting = hostMode === "production" && wasReady && attempts === 1 &&
+      (code === "host-disconnected" || desktopUnavailable);
     const wait = restarting ? RESTART_DELAY_MS : desktopUnavailable ? FIRST_DELAY_MS : Math.max(delay, minimumDelay);
     if (!restarting) delay = Math.min(wait * 2, MAX_DELAY_MS);
     retryAt = Date.now() + wait;
@@ -173,7 +174,10 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
       return;
     }
     current.pending = message;
-    waitFor(current, message.type === "hello" ? "Native handshake timeout" : "Native ACK timeout");
+    // On Windows the registered Host waits for Desktop before replying to hello.
+    // The port remains open so a newly started Desktop can connect immediately.
+    if (message.type !== "hello" || hostMode !== "production")
+      waitFor(current, message.type === "hello" ? "Native handshake timeout" : "Native ACK timeout");
     try {
       current.port.postMessage(message);
     } catch {
@@ -343,7 +347,8 @@ export function createNativeTransport({ hostName, hostMode, requestSync, runtime
   }
 
   function reconnect(): Promise<void> {
-    if (state === "connecting" || state === "handshaking" || state === "synchronizing") return operations;
+    if (state === "connecting" || state === "synchronizing" ||
+        (state === "handshaking" && hostMode !== "production")) return operations;
     void reset();
     return start();
   }
